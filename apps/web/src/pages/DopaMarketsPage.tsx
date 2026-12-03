@@ -14,35 +14,25 @@ import {
   List,
   ListRow,
   Meter,
-  OptionCard,
   PageHeader,
   Select,
   StepTrack,
   WidgetCard,
 } from "@agenteschat/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { DopaEnsPanel, type EnsNamespaceView, type EnsPolicyView } from "./DopaEnsPanel";
 import "./dopa-markets.css";
 
-type AgentEns = "ada.dopa.eth" | "theo.dopa.eth" | "lia.dopa.eth" | "astra.dopa.eth";
+type AgentEns = string;
 type TrackKey = "uniswap" | "x402" | "ens" | "hedera";
 
-interface EnsPolicyRecord {
-  ensName: AgentEns;
-  handle: "ada" | "theo" | "lia" | "astra";
-  role: string;
-  agentId: string;
-  autoApproveUsd: number;
-  maxNotionalUsd: number;
-  maxSlippageBps: number;
-  maxDailyDrawdownPct: number;
-  updatedAt: string;
-}
+type EnsPolicyRecord = EnsPolicyView;
 
 interface UniswapSwapRecord {
   id: string;
@@ -103,6 +93,7 @@ interface DopaMarketsState {
     swaps: UniswapSwapRecord[];
     warrants: StagedWarrant[];
   };
+  ensNamespace: EnsNamespaceView;
   ensPolicies: Record<AgentEns, EnsPolicyRecord>;
   hedera: {
     htsTokenId: string;
@@ -149,8 +140,6 @@ interface SignalProbeResult {
   payload: Record<string, unknown>;
 }
 
-const AGENT_ENS_LIST: AgentEns[] = ["ada.dopa.eth", "theo.dopa.eth", "lia.dopa.eth", "astra.dopa.eth"];
-
 export function DopaMarketsPage() {
   const { org } = useOrg();
   const orgId = org.id;
@@ -168,11 +157,6 @@ export function DopaMarketsPage() {
   const [swapNotice, setSwapNotice] = useState<{ tone: "neutral" | "danger"; text: string } | null>(null);
 
   const [selectedEns, setSelectedEns] = useState<AgentEns>("ada.dopa.eth");
-  const [autoApproveInput, setAutoApproveInput] = useState("500");
-  const [maxSlippageInput, setMaxSlippageInput] = useState("35");
-  const [maxNotionalInput, setMaxNotionalInput] = useState("5000");
-  const [maxDrawdownInput, setMaxDrawdownInput] = useState("3");
-  const [ensNotice, setEnsNotice] = useState<string | null>(null);
   const [hederaNotice, setHederaNotice] = useState<string | null>(null);
 
   const agentByHandle = new Map(dir.agents.map((a) => [a.handle.toLowerCase(), a]));
@@ -185,15 +169,6 @@ export function DopaMarketsPage() {
       return res.json() as Promise<MarketsStateResponse>;
     },
   });
-
-  useEffect(() => {
-    const policy = marketsQuery.data?.state.ensPolicies[selectedEns];
-    if (!policy) return;
-    setAutoApproveInput(String(policy.autoApproveUsd));
-    setMaxSlippageInput(String(policy.maxSlippageBps));
-    setMaxNotionalInput(String(policy.maxNotionalUsd));
-    setMaxDrawdownInput(String(policy.maxDailyDrawdownPct));
-  }, [marketsQuery.data, selectedEns]);
 
   const invalidateAll = () => {
     void qc.invalidateQueries({ queryKey: ["dopa-markets", orgId] });
@@ -238,7 +213,7 @@ export function DopaMarketsPage() {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ agentEns: "astra.dopa.eth", amountSats: 250 }),
+        body: JSON.stringify({ agentEns: x402Agent.ensName, amountSats: 250 }),
       });
       const payload = (await res.json().catch(() => ({}))) as { paymentProof?: string; message?: string };
       if (!res.ok) throw new Error(payload.message ?? `x402 settlement failed (${res.status})`);
@@ -259,7 +234,7 @@ export function DopaMarketsPage() {
         credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          agentEns: swapAgentEns,
+          agentEns: swapPolicy.ensName,
           pair: swapPair,
           notionalUsd: Number.isFinite(notional) ? notional : 1850,
           slippageBps: Number.isFinite(slippage) ? slippage : 25,
@@ -289,32 +264,6 @@ export function DopaMarketsPage() {
             ? `Staged warrant ${payload.warrant?.id ?? ""} above ENS auto-approve cap.`
             : (payload.swap?.summary ?? "Swap executed inside ENS risk bounds (+$18.50 fee earned)."),
       });
-      return payload;
-    },
-    onSuccess: invalidateAll,
-  });
-
-  const ensMutation = useMutation({
-    mutationFn: async () => {
-      const autoApproveUsd = Number(autoApproveInput);
-      const maxSlippageBps = Number(maxSlippageInput);
-      const maxNotionalUsd = Number(maxNotionalInput);
-      const maxDailyDrawdownPct = Number(maxDrawdownInput);
-      const res = await fetch(`/api/app/organizations/${orgId}/zen/markets/ens/policy`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ensName: selectedEns,
-          autoApproveUsd: Number.isFinite(autoApproveUsd) ? autoApproveUsd : 500,
-          maxNotionalUsd: Number.isFinite(maxNotionalUsd) ? maxNotionalUsd : 5000,
-          maxSlippageBps: Number.isFinite(maxSlippageBps) ? maxSlippageBps : 35,
-          maxDailyDrawdownPct: Number.isFinite(maxDailyDrawdownPct) ? maxDailyDrawdownPct : 3,
-        }),
-      });
-      const payload = (await res.json().catch(() => ({}))) as { receiptId?: string; message?: string };
-      if (!res.ok) throw new Error(payload.message ?? `ENS policy update failed (${res.status})`);
-      setEnsNotice(`Saved ${selectedEns} ERC-8004 records (${payload.receiptId ?? "signed"}).`);
       return payload;
     },
     onSuccess: invalidateAll,
@@ -361,8 +310,10 @@ export function DopaMarketsPage() {
   }
 
   const { state, verification, receipts } = marketsQuery.data;
-  const activePolicy = state.ensPolicies[selectedEns];
-  const swapPolicy = state.ensPolicies[swapAgentEns];
+  const ensList = Object.values(state.ensPolicies);
+  const activePolicy = state.ensPolicies[selectedEns] ?? ensList[0]!;
+  const swapPolicy = state.ensPolicies[swapAgentEns] ?? activePolicy;
+  const x402Agent = ensList.find((p) => p.handle === "astra") ?? activePolicy;
   const adaAgent = agentByHandle.get("ada");
   const theoAgent = agentByHandle.get("theo");
   const liaAgent = agentByHandle.get("lia");
@@ -398,7 +349,7 @@ export function DopaMarketsPage() {
       title: "ENS ERC-8004 Policy",
       sub: `${activePolicy.ensName} <= $${activePolicy.maxNotionalUsd}`,
       agent: theoAgent,
-      badge: "4 names",
+      badge: `${ensList.filter((p) => p.status === "active").length} active`,
       tone: "neutral",
     },
     {
@@ -514,7 +465,7 @@ export function DopaMarketsPage() {
               note: `${activePolicy.ensName} · $${activePolicy.autoApproveUsd} auto`,
               spark: [2500, 3500, 4000, 4500, 5000, activePolicy.maxNotionalUsd],
             }}
-            footer="4 .dopa.eth agents"
+            footer={`${ensList.length} .${state.ensNamespace.parentDomain} bots`}
             onOpen={() => setActiveTrack("ens")}
           />
         </div>
@@ -759,109 +710,19 @@ export function DopaMarketsPage() {
             )}
 
             {activeTrack === "ens" && (
-              <>
-                <div className="dm-hero">
-                  <div className="dm-hero__lead">
-                    {theoAgent && <AgentAvatar agentId={theoAgent.id} name={theoAgent.name} size="md" />}
-                    <div className="dm-hero__copy">
-                      <h2 className="dm-hero__title">ENS v2 · ERC-8004 Agent Policy Registry</h2>
-                      <p className="dm-hero__sub">
-                        Risk caps resolve directly from ENS agent subnames and bind every autonomous swap.
-                      </p>
-                    </div>
-                  </div>
-                  <Chip icon="key" tone="neutral">
-                    {activePolicy.ensName}
-                  </Chip>
-                </div>
-
-                <div className="dm-ens-grid">
-                  {AGENT_ENS_LIST.map((ens) => {
-                    const pol = state.ensPolicies[ens];
-                    const ag = agentByHandle.get(pol.handle);
-                    return (
-                      <OptionCard
-                        key={ens}
-                        pressed={selectedEns === ens}
-                        onClick={() => {
-                          setSelectedEns(ens);
-                          setSwapAgentEns(ens);
-                        }}
-                        className="dm-ens-option"
-                      >
-                        <span className="dm-ens-option__head">
-                          {ag && <AgentAvatar agentId={ag.id} name={ag.name} size="xs" />}
-                          <span>{ens}</span>
-                        </span>
-                        <span className="dm-ens-option__sub">{pol.role}</span>
-                      </OptionCard>
-                    );
-                  })}
-                </div>
-
-                <pre className="dm-mono-box" data-testid="ens-records-preview">
-                  {[
-                    `Agent ID: ${activePolicy.agentId}`,
-                    `com.dopa.policy.autoApproveUsd = ${activePolicy.autoApproveUsd}`,
-                    `com.dopa.policy.maxNotionalUsd = ${activePolicy.maxNotionalUsd}`,
-                    `com.dopa.policy.maxSlippageBps = ${activePolicy.maxSlippageBps}`,
-                    `com.dopa.policy.maxDailyDrawdownPct = ${activePolicy.maxDailyDrawdownPct}%`,
-                  ].join("\n")}
-                </pre>
-
-                <div className="dm-form-two">
-                  <div className="dm-field">
-                    <span className="dm-field__label">Auto-Approve Cap ($)</span>
-                    <Input
-                      aria-label="Auto-approve cap"
-                      value={autoApproveInput}
-                      onChange={(e) => setAutoApproveInput(e.target.value)}
-                      data-testid="ens-auto-approve-input"
-                    />
-                  </div>
-                  <div className="dm-field">
-                    <span className="dm-field__label">Hard Max Notional ($)</span>
-                    <Input
-                      aria-label="Max notional USD"
-                      value={maxNotionalInput}
-                      onChange={(e) => setMaxNotionalInput(e.target.value)}
-                    />
-                  </div>
-                  <div className="dm-field">
-                    <span className="dm-field__label">Max Slippage (bps)</span>
-                    <Input
-                      aria-label="Max slippage bps"
-                      value={maxSlippageInput}
-                      onChange={(e) => setMaxSlippageInput(e.target.value)}
-                      data-testid="ens-max-slippage-input"
-                    />
-                  </div>
-                  <div className="dm-field">
-                    <span className="dm-field__label">Max Daily Drawdown (%)</span>
-                    <Input
-                      aria-label="Max daily drawdown pct"
-                      value={maxDrawdownInput}
-                      onChange={(e) => setMaxDrawdownInput(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                {ensNotice && <Alert tone="neutral">{ensNotice}</Alert>}
-
-                <div className="dm-actions">
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    loading={ensMutation.isPending}
-                    data-testid="ens-save-btn"
-                    onClick={() => ensMutation.mutate()}
-                  >
-                    Save ENS Policy
-                  </Button>
-                </div>
-
-                <CardFooter>Updates take effect immediately for all future Uniswap v4 hook checks.</CardFooter>
-              </>
+              <DopaEnsPanel
+                orgId={orgId}
+                namespace={state.ensNamespace}
+                policies={state.ensPolicies}
+                selectedEns={activePolicy.ensName}
+                onSelectEns={(ens) => {
+                  setSelectedEns(ens);
+                  setSwapAgentEns(ens);
+                }}
+                agentByHandle={agentByHandle}
+                theoAvatar={theoAgent ? { id: theoAgent.id, name: theoAgent.name } : undefined}
+                onInvalidate={invalidateAll}
+              />
             )}
 
             {activeTrack === "hedera" && (

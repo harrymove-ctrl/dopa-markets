@@ -1,22 +1,93 @@
 import { type Database, rowsOf, sql } from "@agenteschat/db";
 import { requirePermission } from "@agenteschat/engine";
+import type { Address, Hex } from "viem";
 import { z } from "zod";
 import { type AppDeps, createAppRouter } from "../routes/app/context";
 import { publishBridgeEvent } from "./bridge-events";
 import { sha256Hex } from "./crypto";
+import {
+  buildEnsip25Record,
+  buildEnsip26Records,
+  buildGrantRolesCalldata,
+  buildRevokeRolesCalldata,
+  canDelegateEacRole,
+  computeNamehash,
+  deriveBotAccount,
+  encodeEacBitmap,
+  encodeEnsip31PaymentPreferences,
+  ENS_EAC_ROLES,
+  ENS_UNIVERSAL_RESOLVER,
+  ENSV2_SEPOLIA_USER_REGISTRY_IMPL,
+  ENSV2_SEPOLIA_VERIFIABLE_FACTORY,
+  type EnsEacRole,
+  type Ensip25Record,
+  type Ensip26Records,
+  type Ensip28OwnedAccount,
+  type Ensip31Bundle,
+  type Ensip31PaymentPreference,
+  ERC8004_REGISTRY_SEPOLIA,
+  hasEacRole,
+  type LiveEnsResolution,
+  resolveLiveEnsName,
+  signOwnedAccountConsent,
+  verifyOwnedAccountConsent,
+} from "./ensv2";
 import { appendZenReceipt, listZenReceipts, upsertPqEntity, verifyZenLedger } from "./ledger";
 
-export type DopaAgentEns = "ada.dopa.eth" | "theo.dopa.eth" | "lia.dopa.eth" | "astra.dopa.eth";
+export type DopaAgentEns = string;
+
+export interface DopaEnsNamespace {
+  parentDomain: string;
+  network: "sepolia" | "mainnet";
+  universalResolver: string;
+  verifiableFactory: string;
+  userRegistryImpl: string;
+  subregistryNamehash: string;
+  ownerAddress: string;
+  updatedAt: string;
+}
 
 export interface DopaEnsPolicyRecord {
   ensName: DopaAgentEns;
-  handle: "ada" | "theo" | "lia" | "astra";
+  handle: string;
   role: string;
   agentId: string;
+  status: "active" | "pruned";
+  network: "sepolia" | "mainnet";
+  namehash: string;
+  walletAddress: string;
   autoApproveUsd: number;
   maxNotionalUsd: number;
   maxSlippageBps: number;
   maxDailyDrawdownPct: number;
+  eac: {
+    roles: EnsEacRole[];
+    adminRoles: EnsEacRole[];
+    roleBitmapHex: string;
+    delegatedBy: string | null;
+    lastCalldata: string;
+    updatedAt: string;
+  };
+  ensip25: Ensip25Record;
+  ensip26: Ensip26Records;
+  ensip28: {
+    ownedAccounts: Ensip28OwnedAccount[];
+  };
+  ensip31: Ensip31Bundle;
+  fitness: {
+    score: number;
+    swapsExecuted: number;
+    reverts: number;
+    pnlUsd: number;
+  };
+  onchainSync?: {
+    network: "sepolia" | "mainnet";
+    syncedName: string;
+    resolvedAddress: string | null;
+    resolverAddress: string | null;
+    blockNumber: string | null;
+    syncedAt: string;
+  };
   updatedAt: string;
 }
 
@@ -79,6 +150,7 @@ export interface DopaMarketsState {
     swaps: DopaUniswapSwapRecord[];
     warrants: DopaStagedWarrant[];
   };
+  ensNamespace: DopaEnsNamespace;
   ensPolicies: Record<DopaAgentEns, DopaEnsPolicyRecord>;
   hedera: {
     htsTokenId: string;
@@ -165,6 +237,78 @@ function recalculateHedera(hedera: DopaMarketsState["hedera"]): void {
   hedera.runwayHours = computeRunwayHours(hedera.earnedFeesUsd, hedera.computeSpendUsd);
 }
 
+const DEFAULT_ENSIP31_PREFERENCES: Ensip31PaymentPreference[] = [
+  { chainId: 8453, chainName: "Base", assetSymbol: "USDC", tokenAddress: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+  { chainId: 11155111, chainName: "Sepolia", assetSymbol: "ETH" },
+  { chainId: 1, chainName: "Ethereum", assetSymbol: "USDC", tokenAddress: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" },
+];
+
+async function buildEnrichedEnsPolicy(opts: {
+  orgId: string;
+  handle: string;
+  ensName: string;
+  role: string;
+  agentId?: string;
+  numericId: number;
+  network?: "sepolia" | "mainnet";
+  autoApproveUsd: number;
+  maxNotionalUsd: number;
+  maxSlippageBps: number;
+  maxDailyDrawdownPct: number;
+  roles: EnsEacRole[];
+  adminRoles: EnsEacRole[];
+  delegatedBy?: string | null;
+  fitness?: DopaEnsPolicyRecord["fitness"];
+  updatedAt?: string;
+}): Promise<DopaEnsPolicyRecord> {
+  const now = opts.updatedAt ?? new Date().toISOString();
+  const network = opts.network ?? "sepolia";
+  const chainId = network === "mainnet" ? 1 : 11155111;
+  const subNamehash = computeNamehash(opts.ensName);
+  const botAccount = deriveBotAccount(`${opts.orgId}:${opts.handle}`);
+  const roleBitmapHex = encodeEacBitmap(opts.roles, opts.adminRoles);
+  const lastCalldata = buildGrantRolesCalldata(subNamehash, botAccount.address, roleBitmapHex);
+  const owned = await signOwnedAccountConsent({
+    ensName: opts.ensName,
+    chainId,
+    seed: `${opts.orgId}:${opts.handle}`,
+  });
+  const shortAddr = `${botAccount.address.slice(0, 6)}...${botAccount.address.slice(-4)}`;
+  return {
+    ensName: opts.ensName,
+    handle: opts.handle,
+    role: opts.role,
+    agentId: opts.agentId ?? `erc8004:${chainId}:${shortAddr}#${opts.numericId}`,
+    status: "active",
+    network,
+    namehash: subNamehash,
+    walletAddress: botAccount.address,
+    autoApproveUsd: opts.autoApproveUsd,
+    maxNotionalUsd: opts.maxNotionalUsd,
+    maxSlippageBps: opts.maxSlippageBps,
+    maxDailyDrawdownPct: opts.maxDailyDrawdownPct,
+    eac: {
+      roles: [...opts.roles],
+      adminRoles: [...opts.adminRoles],
+      roleBitmapHex,
+      delegatedBy: opts.delegatedBy ?? null,
+      lastCalldata,
+      updatedAt: now,
+    },
+    ensip25: buildEnsip25Record(chainId, ERC8004_REGISTRY_SEPOLIA, opts.numericId),
+    ensip26: buildEnsip26Records({
+      ensName: opts.ensName,
+      role: opts.role,
+      autoApproveUsd: opts.autoApproveUsd,
+      maxNotionalUsd: opts.maxNotionalUsd,
+    }),
+    ensip28: { ownedAccounts: [owned] },
+    ensip31: encodeEnsip31PaymentPreferences(DEFAULT_ENSIP31_PREFERENCES),
+    fitness: opts.fitness ?? { score: 86, swapsExecuted: 0, reverts: 0, pnlUsd: 0 },
+    updatedAt: now,
+  };
+}
+
 function buildSeededMarketState(orgId: string): DopaMarketsState {
   const now = new Date().toISOString();
   const initialProof = `tachi_x402_${sha256Hex(`seed-x402:${orgId}`).slice(0, 16)}`;
@@ -177,6 +321,8 @@ function buildSeededMarketState(orgId: string): DopaMarketsState {
     amountSats: 250,
     settledAt: now,
   });
+  const parentDomain = "dopa.eth";
+  const ownerAddr = deriveBotAccount(`${orgId}:owner`).address;
 
   return {
     orgId,
@@ -227,49 +373,169 @@ function buildSeededMarketState(orgId: string): DopaMarketsState {
         },
       ],
     },
+    ensNamespace: {
+      parentDomain,
+      network: "sepolia",
+      universalResolver: ENS_UNIVERSAL_RESOLVER,
+      verifiableFactory: ENSV2_SEPOLIA_VERIFIABLE_FACTORY,
+      userRegistryImpl: ENSV2_SEPOLIA_USER_REGISTRY_IMPL,
+      subregistryNamehash: computeNamehash(parentDomain),
+      ownerAddress: ownerAddr,
+      updatedAt: now,
+    },
     ensPolicies: {
       "ada.dopa.eth": {
         ensName: "ada.dopa.eth",
         handle: "ada",
         role: "Execution & Swap Engineer",
-        agentId: "erc8004:8453:0x9f4a...ada1",
+        agentId: "erc8004:11155111:0x9f4a...ada1#101",
+        status: "active",
+        network: "sepolia",
+        namehash: computeNamehash("ada.dopa.eth"),
+        walletAddress: deriveBotAccount(`${orgId}:ada`).address,
         autoApproveUsd: 500,
         maxNotionalUsd: 5000,
         maxSlippageBps: 35,
         maxDailyDrawdownPct: 3,
+        eac: {
+          roles: ["ROLE_EXECUTE_SWAP", "ROLE_SET_TEXT"],
+          adminRoles: [],
+          roleBitmapHex: encodeEacBitmap(["ROLE_EXECUTE_SWAP", "ROLE_SET_TEXT"]),
+          delegatedBy: "lia.dopa.eth",
+          lastCalldata: buildGrantRolesCalldata(
+            computeNamehash("ada.dopa.eth"),
+            deriveBotAccount(`${orgId}:ada`).address,
+            encodeEacBitmap(["ROLE_EXECUTE_SWAP", "ROLE_SET_TEXT"]),
+          ),
+          updatedAt: now,
+        },
+        ensip25: buildEnsip25Record(11155111, ERC8004_REGISTRY_SEPOLIA, 101),
+        ensip26: buildEnsip26Records({
+          ensName: "ada.dopa.eth",
+          role: "Execution & Swap Engineer",
+          autoApproveUsd: 500,
+          maxNotionalUsd: 5000,
+        }),
+        ensip28: { ownedAccounts: [] },
+        ensip31: encodeEnsip31PaymentPreferences(DEFAULT_ENSIP31_PREFERENCES),
+        fitness: { score: 92, swapsExecuted: 1, reverts: 0, pnlUsd: 18.5 },
         updatedAt: now,
       },
       "theo.dopa.eth": {
         ensName: "theo.dopa.eth",
         handle: "theo",
         role: "Slippage & Hook Verifier",
-        agentId: "erc8004:8453:0x4b12...the0",
+        agentId: "erc8004:11155111:0x4b12...the0#102",
+        status: "active",
+        network: "sepolia",
+        namehash: computeNamehash("theo.dopa.eth"),
+        walletAddress: deriveBotAccount(`${orgId}:theo`).address,
         autoApproveUsd: 250,
         maxNotionalUsd: 2500,
         maxSlippageBps: 25,
         maxDailyDrawdownPct: 2,
+        eac: {
+          roles: ["ROLE_SET_TEXT", "ROLE_SET_RESOLVER"],
+          adminRoles: ["ROLE_SET_TEXT"],
+          roleBitmapHex: encodeEacBitmap(["ROLE_SET_TEXT", "ROLE_SET_RESOLVER"], ["ROLE_SET_TEXT"]),
+          delegatedBy: "lia.dopa.eth",
+          lastCalldata: buildGrantRolesCalldata(
+            computeNamehash("theo.dopa.eth"),
+            deriveBotAccount(`${orgId}:theo`).address,
+            encodeEacBitmap(["ROLE_SET_TEXT", "ROLE_SET_RESOLVER"], ["ROLE_SET_TEXT"]),
+          ),
+          updatedAt: now,
+        },
+        ensip25: buildEnsip25Record(11155111, ERC8004_REGISTRY_SEPOLIA, 102),
+        ensip26: buildEnsip26Records({
+          ensName: "theo.dopa.eth",
+          role: "Slippage & Hook Verifier",
+          autoApproveUsd: 250,
+          maxNotionalUsd: 2500,
+        }),
+        ensip28: { ownedAccounts: [] },
+        ensip31: encodeEnsip31PaymentPreferences(DEFAULT_ENSIP31_PREFERENCES),
+        fitness: { score: 88, swapsExecuted: 0, reverts: 0, pnlUsd: 0 },
         updatedAt: now,
       },
       "lia.dopa.eth": {
         ensName: "lia.dopa.eth",
         handle: "lia",
         role: "Risk Officer & Liquidity Desk",
-        agentId: "erc8004:8453:0x7e21...lia9",
+        agentId: "erc8004:11155111:0x7e21...lia9#103",
+        status: "active",
+        network: "sepolia",
+        namehash: computeNamehash("lia.dopa.eth"),
+        walletAddress: deriveBotAccount(`${orgId}:lia`).address,
         autoApproveUsd: 1000,
         maxNotionalUsd: 10000,
         maxSlippageBps: 45,
         maxDailyDrawdownPct: 4,
+        eac: {
+          roles: ["ROLE_REGISTRAR", "ROLE_SET_TEXT", "ROLE_EXECUTE_SWAP", "ROLE_PAY_X402", "ROLE_TREASURY_SPEND"],
+          adminRoles: ["ROLE_REGISTRAR", "ROLE_SET_TEXT", "ROLE_EXECUTE_SWAP", "ROLE_PAY_X402", "ROLE_TREASURY_SPEND"],
+          roleBitmapHex: encodeEacBitmap(
+            ["ROLE_REGISTRAR", "ROLE_SET_TEXT", "ROLE_EXECUTE_SWAP", "ROLE_PAY_X402", "ROLE_TREASURY_SPEND"],
+            ["ROLE_REGISTRAR", "ROLE_SET_TEXT", "ROLE_EXECUTE_SWAP", "ROLE_PAY_X402", "ROLE_TREASURY_SPEND"],
+          ),
+          delegatedBy: null,
+          lastCalldata: buildGrantRolesCalldata(
+            computeNamehash("lia.dopa.eth"),
+            deriveBotAccount(`${orgId}:lia`).address,
+            encodeEacBitmap(
+              ["ROLE_REGISTRAR", "ROLE_SET_TEXT", "ROLE_EXECUTE_SWAP", "ROLE_PAY_X402", "ROLE_TREASURY_SPEND"],
+              ["ROLE_REGISTRAR", "ROLE_SET_TEXT", "ROLE_EXECUTE_SWAP", "ROLE_PAY_X402", "ROLE_TREASURY_SPEND"],
+            ),
+          ),
+          updatedAt: now,
+        },
+        ensip25: buildEnsip25Record(11155111, ERC8004_REGISTRY_SEPOLIA, 103),
+        ensip26: buildEnsip26Records({
+          ensName: "lia.dopa.eth",
+          role: "Risk Officer & Liquidity Desk",
+          autoApproveUsd: 1000,
+          maxNotionalUsd: 10000,
+        }),
+        ensip28: { ownedAccounts: [] },
+        ensip31: encodeEnsip31PaymentPreferences(DEFAULT_ENSIP31_PREFERENCES),
+        fitness: { score: 96, swapsExecuted: 0, reverts: 0, pnlUsd: 45 },
         updatedAt: now,
       },
       "astra.dopa.eth": {
         ensName: "astra.dopa.eth",
         handle: "astra",
         role: "x402 Orderflow & Treasury",
-        agentId: "erc8004:8453:0x3c89...ast4",
+        agentId: "erc8004:11155111:0x3c89...ast4#104",
+        status: "active",
+        network: "sepolia",
+        namehash: computeNamehash("astra.dopa.eth"),
+        walletAddress: deriveBotAccount(`${orgId}:astra`).address,
         autoApproveUsd: 300,
         maxNotionalUsd: 3500,
         maxSlippageBps: 30,
         maxDailyDrawdownPct: 2.5,
+        eac: {
+          roles: ["ROLE_PAY_X402", "ROLE_TREASURY_SPEND"],
+          adminRoles: ["ROLE_PAY_X402"],
+          roleBitmapHex: encodeEacBitmap(["ROLE_PAY_X402", "ROLE_TREASURY_SPEND"], ["ROLE_PAY_X402"]),
+          delegatedBy: "lia.dopa.eth",
+          lastCalldata: buildGrantRolesCalldata(
+            computeNamehash("astra.dopa.eth"),
+            deriveBotAccount(`${orgId}:astra`).address,
+            encodeEacBitmap(["ROLE_PAY_X402", "ROLE_TREASURY_SPEND"], ["ROLE_PAY_X402"]),
+          ),
+          updatedAt: now,
+        },
+        ensip25: buildEnsip25Record(11155111, ERC8004_REGISTRY_SEPOLIA, 104),
+        ensip26: buildEnsip26Records({
+          ensName: "astra.dopa.eth",
+          role: "x402 Orderflow & Treasury",
+          autoApproveUsd: 300,
+          maxNotionalUsd: 3500,
+        }),
+        ensip28: { ownedAccounts: [] },
+        ensip31: encodeEnsip31PaymentPreferences(DEFAULT_ENSIP31_PREFERENCES),
+        fitness: { score: 84, swapsExecuted: 0, reverts: 0, pnlUsd: 0 },
         updatedAt: now,
       },
     },
@@ -336,6 +602,53 @@ async function persistMarketState(db: Database, orgId: string, state: DopaMarket
   `);
 }
 
+async function hydrateEnsState(orgId: string, state: DopaMarketsState): Promise<boolean> {
+  let dirty = false;
+  const defaults = buildSeededMarketState(orgId);
+  if (!state.ensNamespace) {
+    state.ensNamespace = defaults.ensNamespace;
+    dirty = true;
+  }
+  const numericByHandle: Record<string, number> = { ada: 101, theo: 102, lia: 103, astra: 104 };
+  let idx = 105;
+  for (const [key, pol] of Object.entries(state.ensPolicies)) {
+    const seed = defaults.ensPolicies[key] ?? defaults.ensPolicies["ada.dopa.eth"];
+    const numericId = numericByHandle[pol.handle] ?? idx++;
+    if (!pol.status || !pol.eac || !pol.ensip25 || !pol.ensip26 || !pol.ensip31 || !pol.fitness || !pol.walletAddress) {
+      const rebuilt = await buildEnrichedEnsPolicy({
+        orgId,
+        handle: pol.handle,
+        ensName: pol.ensName,
+        role: pol.role,
+        agentId: pol.agentId,
+        numericId,
+        network: pol.network ?? state.ensNamespace.network,
+        autoApproveUsd: pol.autoApproveUsd,
+        maxNotionalUsd: pol.maxNotionalUsd,
+        maxSlippageBps: pol.maxSlippageBps,
+        maxDailyDrawdownPct: pol.maxDailyDrawdownPct,
+        roles: seed?.eac.roles ?? ["ROLE_SET_TEXT", "ROLE_EXECUTE_SWAP"],
+        adminRoles: seed?.eac.adminRoles ?? [],
+        delegatedBy: seed?.eac.delegatedBy ?? null,
+        fitness: pol.fitness ?? seed?.fitness,
+        updatedAt: pol.updatedAt,
+      });
+      state.ensPolicies[key] = rebuilt;
+      dirty = true;
+    } else if (!pol.ensip28 || pol.ensip28.ownedAccounts.length === 0) {
+      const chainId = (pol.network ?? "sepolia") === "mainnet" ? 1 : 11155111;
+      const signed = await signOwnedAccountConsent({
+        ensName: pol.ensName,
+        chainId,
+        seed: `${orgId}:${pol.handle}`,
+      });
+      pol.ensip28 = { ownedAccounts: [signed] };
+      dirty = true;
+    }
+  }
+  return dirty;
+}
+
 export async function loadDopaMarketsState(db: Database, orgId: string): Promise<DopaMarketsState> {
   const cached = orgMarketCache.get(orgId);
   if (cached) return structuredClone(cached);
@@ -345,7 +658,12 @@ export async function loadDopaMarketsState(db: Database, orgId: string): Promise
   );
   if (rows[0]) {
     const parsed = JSON.parse(rows[0].state_json) as DopaMarketsState;
-    orgMarketCache.set(orgId, parsed);
+    const dirty = await hydrateEnsState(orgId, parsed);
+    if (dirty) {
+      await persistMarketState(db, orgId, parsed);
+    } else {
+      orgMarketCache.set(orgId, parsed);
+    }
     if (parsed.x402.lastProof) {
       inMemoryProofs.set(parsed.x402.lastProof, {
         proofToken: parsed.x402.lastProof,
@@ -359,6 +677,7 @@ export async function loadDopaMarketsState(db: Database, orgId: string): Promise
     return structuredClone(parsed);
   }
   const seeded = buildSeededMarketState(orgId);
+  await hydrateEnsState(orgId, seeded);
   await persistMarketState(db, orgId, seeded);
   return structuredClone(seeded);
 }
@@ -506,6 +825,34 @@ export async function settleX402Payment(
 ) {
   return withOrgMarketLock(input.orgId, async () => {
     const state = await loadDopaMarketsState(db, input.orgId);
+    const policy = state.ensPolicies[input.agentEns];
+    if (!policy) {
+      return {
+        ok: false as const,
+        httpStatus: 422 as const,
+        code: "ENS_AGENT_UNKNOWN",
+        message: `Unknown ENS agent ${input.agentEns}.`,
+        state,
+      };
+    }
+    if (policy.status === "pruned") {
+      return {
+        ok: false as const,
+        httpStatus: 422 as const,
+        code: "ENS_AGENT_PRUNED",
+        message: `Agent ${input.agentEns} has been pruned from the fleet and cannot settle x402 payments.`,
+        state,
+      };
+    }
+    if (!hasEacRole(policy.eac.roleBitmapHex, "ROLE_PAY_X402")) {
+      return {
+        ok: false as const,
+        httpStatus: 422 as const,
+        code: "ENS_EAC_ROLE_MISSING",
+        message: `ENSv2 EAC blocked x402 settlement: ${input.agentEns} lacks ROLE_PAY_X402.`,
+        state,
+      };
+    }
     const settledAt = new Date().toISOString();
     const invoiceId = nextInvoiceId(input.orgId, state.x402.settledCount + 1);
     const proofToken = `tachi_x402_${sha256Hex(`${input.orgId}:${invoiceId}:${settledAt}`).slice(0, 20)}`;
@@ -580,6 +927,9 @@ export async function updateEnsAgentPolicy(
   return withOrgMarketLock(input.orgId, async () => {
     const state = await loadDopaMarketsState(db, input.orgId);
     const prev = state.ensPolicies[input.ensName];
+    if (!prev) {
+      throw new Error(`Unknown ENS agent ${input.ensName}`);
+    }
     const now = new Date().toISOString();
     const updated: DopaEnsPolicyRecord = {
       ...prev,
@@ -637,14 +987,35 @@ export async function evaluateUniswapV4Swap(
   return withOrgMarketLock(input.orgId, async () => {
     const state = await loadDopaMarketsState(db, input.orgId);
     const policy = state.ensPolicies[input.agentEns];
-    const handle = input.agentEns.split(".")[0] ?? "ada";
+    if (!policy) {
+      return {
+        ok: false as const,
+        httpStatus: 422 as const,
+        code: "ENS_AGENT_UNKNOWN",
+        message: `Unknown ENS agent ${input.agentEns}.`,
+        state,
+      };
+    }
+    const handle = policy.handle;
     const actorId = `agent:${handle}`;
     await ensureActorIdentity(db, input.orgId, actorId, "agent", `@${handle}`, policy.role);
     const now = new Date().toISOString();
 
-    let violationCode: "MISSING_STOP_LOSS_BOUND" | "ENS_SLIPPAGE_EXCEEDED" | "ENS_NOTIONAL_CAP_EXCEEDED" | null = null;
+    let violationCode:
+      | "ENS_AGENT_PRUNED"
+      | "ENS_EAC_ROLE_MISSING"
+      | "MISSING_STOP_LOSS_BOUND"
+      | "ENS_SLIPPAGE_EXCEEDED"
+      | "ENS_NOTIONAL_CAP_EXCEEDED"
+      | null = null;
     let violationMsg = "";
-    if (!input.stopLossBound) {
+    if (policy.status === "pruned") {
+      violationCode = "ENS_AGENT_PRUNED";
+      violationMsg = `DopaRiskGuardHook reverted ${input.pair}: ${input.agentEns} was pruned from the ENSv2 fleet.`;
+    } else if (!hasEacRole(policy.eac.roleBitmapHex, "ROLE_EXECUTE_SWAP")) {
+      violationCode = "ENS_EAC_ROLE_MISSING";
+      violationMsg = `ENSv2 EAC blocked ${input.pair}: ${input.agentEns} lacks ROLE_EXECUTE_SWAP.`;
+    } else if (!input.stopLossBound) {
       violationCode = "MISSING_STOP_LOSS_BOUND";
       violationMsg = `DopaRiskGuardHook reverted ${input.pair}: missing mandatory stop-loss bound.`;
     } else if (input.slippageBps > policy.maxSlippageBps) {
@@ -656,6 +1027,8 @@ export async function evaluateUniswapV4Swap(
     }
 
     if (violationCode) {
+      policy.fitness.reverts += 1;
+      policy.fitness.score = Math.max(0, policy.fitness.score - 8);
       const receipt = await appendZenReceipt(db, {
         orgId: input.orgId,
         actorId,
@@ -778,6 +1151,9 @@ export async function evaluateUniswapV4Swap(
     state.uniswap.lastReason = summary;
     state.uniswap.swaps.unshift(swap);
     state.uniswap.swaps = state.uniswap.swaps.slice(0, 10);
+    policy.fitness.swapsExecuted += 1;
+    policy.fitness.pnlUsd = roundMoney(policy.fitness.pnlUsd + 18.5);
+    policy.fitness.score = Math.min(100, policy.fitness.score + 4);
 
     state.hedera.earnedFeesUsd += 18.5;
     recalculateHedera(state.hedera);
@@ -857,7 +1233,454 @@ export async function recordHederaTreasuryTx(
   });
 }
 
-const agentEnsSchema = z.enum(["ada.dopa.eth", "theo.dopa.eth", "lia.dopa.eth", "astra.dopa.eth"]);
+const agentEnsSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]{0,31}(?:\.[a-z0-9-]+)*\.eth$/, "Must be a valid .eth ENS subname");
+
+const parentEnsSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9-]{0,31}(?:\.[a-z0-9-]+)*\.eth$/, "Must be a valid parent .eth domain");
+
+const eacRoleSchema = z.enum(ENS_EAC_ROLES);
+
+export async function updateEnsNamespace(
+  db: Database,
+  input: {
+    orgId: string;
+    parentDomain: string;
+    network: "sepolia" | "mainnet";
+    actorUserId: string;
+    actorName: string;
+  },
+) {
+  return withOrgMarketLock(input.orgId, async () => {
+    const state = await loadDopaMarketsState(db, input.orgId);
+    const now = new Date().toISOString();
+    const chainId = input.network === "mainnet" ? 1 : 11155111;
+    state.ensNamespace = {
+      ...state.ensNamespace,
+      parentDomain: input.parentDomain,
+      network: input.network,
+      subregistryNamehash: computeNamehash(input.parentDomain),
+      updatedAt: now,
+    };
+    const nextPolicies: Record<string, DopaEnsPolicyRecord> = {};
+    for (const pol of Object.values(state.ensPolicies)) {
+      const nextName = `${pol.handle}.${input.parentDomain}`;
+      const nh = computeNamehash(nextName);
+      const acct = deriveBotAccount(`${input.orgId}:${pol.handle}`);
+      const owned = await signOwnedAccountConsent({ ensName: nextName, chainId, seed: `${input.orgId}:${pol.handle}` });
+      nextPolicies[nextName] = {
+        ...pol,
+        ensName: nextName,
+        network: input.network,
+        namehash: nh,
+        eac: {
+          ...pol.eac,
+          lastCalldata: buildGrantRolesCalldata(nh, acct.address, pol.eac.roleBitmapHex),
+        },
+        ensip25: buildEnsip25Record(chainId, ERC8004_REGISTRY_SEPOLIA, pol.ensip25.numericId),
+        ensip26: buildEnsip26Records({
+          ensName: nextName,
+          role: pol.role,
+          autoApproveUsd: pol.autoApproveUsd,
+          maxNotionalUsd: pol.maxNotionalUsd,
+        }),
+        ensip28: { ownedAccounts: [owned] },
+        updatedAt: now,
+      };
+    }
+    state.ensPolicies = nextPolicies;
+    await ensureActorIdentity(db, input.orgId, input.actorUserId, "person", input.actorName, "ENS Owner");
+    const receipt = await appendZenReceipt(db, {
+      orgId: input.orgId,
+      actorId: input.actorUserId,
+      actorKind: "person",
+      actionType: "dopa.ens_namespace_updated",
+      epicRef: "ETHG-ENS",
+      targetRef: input.parentDomain,
+      summary: `${input.actorName} pointed agent subtree to ${input.parentDomain} (${input.network})`,
+      payload: state.ensNamespace,
+    });
+    await persistMarketState(db, input.orgId, state);
+    const verification = await verifyZenLedger(db, input.orgId);
+    return { ok: true as const, receiptId: receipt.receiptId, state, verification };
+  });
+}
+
+export async function spawnEnsFleetAgent(
+  db: Database,
+  input: {
+    orgId: string;
+    label: string;
+    role: string;
+    autoApproveUsd: number;
+    maxNotionalUsd: number;
+    maxSlippageBps: number;
+    maxDailyDrawdownPct: number;
+    roles: EnsEacRole[];
+    adminRoles?: EnsEacRole[];
+    actorUserId: string;
+    actorName: string;
+  },
+) {
+  return withOrgMarketLock(input.orgId, async () => {
+    const state = await loadDopaMarketsState(db, input.orgId);
+    const handle = input.label.trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+    if (!handle) {
+      return { ok: false as const, httpStatus: 400 as const, code: "INVALID_LABEL", message: "Invalid subname label." };
+    }
+    const ensName = `${handle}.${state.ensNamespace.parentDomain}`;
+    if (state.ensPolicies[ensName]) {
+      return {
+        ok: false as const,
+        httpStatus: 409 as const,
+        code: "ENS_SUBNAME_EXISTS",
+        message: `Agent ${ensName} already exists in the fleet.`,
+      };
+    }
+    const numericId = 101 + Object.keys(state.ensPolicies).length;
+    const policy = await buildEnrichedEnsPolicy({
+      orgId: input.orgId,
+      handle,
+      ensName,
+      role: input.role,
+      numericId,
+      network: state.ensNamespace.network,
+      autoApproveUsd: input.autoApproveUsd,
+      maxNotionalUsd: input.maxNotionalUsd,
+      maxSlippageBps: input.maxSlippageBps,
+      maxDailyDrawdownPct: input.maxDailyDrawdownPct,
+      roles: input.roles,
+      adminRoles: input.adminRoles ?? [],
+      delegatedBy: "lia." + state.ensNamespace.parentDomain,
+    });
+    state.ensPolicies[ensName] = policy;
+
+    await ensureActorIdentity(db, input.orgId, `agent:${handle}`, "agent", `@${handle}`, input.role);
+    const receipt = await appendZenReceipt(db, {
+      orgId: input.orgId,
+      actorId: `agent:${handle}`,
+      actorKind: "agent",
+      actionType: "dopa.ens_agent_spawned",
+      epicRef: "ETHG-ENS",
+      targetRef: ensName,
+      summary: `Spawned ${ensName} (${input.role}) with ENSv2 roles [${input.roles.join(", ")}]`,
+      payload: { ensName, namehash: policy.namehash, eac: policy.eac, ensip25: policy.ensip25 },
+    });
+
+    state.hedera.hcsSeq += 1;
+    state.hedera.feed.unshift({
+      seq: state.hedera.hcsSeq,
+      topicId: state.hedera.hcsTopicId,
+      event: `dopa.ens_agent_spawned · ${ensName} (${input.roles.length} EAC roles)`,
+      hash: receipt.receiptHash.slice(0, 16),
+      amountUsd: 0,
+      kind: "policy",
+      createdAt: policy.updatedAt,
+    });
+    state.hedera.feed = state.hedera.feed.slice(0, 12);
+
+    await persistMarketState(db, input.orgId, state);
+    const verification = await verifyZenLedger(db, input.orgId);
+    return { ok: true as const, policy, receiptId: receipt.receiptId, state, verification };
+  });
+}
+
+export async function pruneEnsFleetAgent(
+  db: Database,
+  input: { orgId: string; ensName?: string; mode?: "specific" | "weakest"; actorUserId: string; actorName: string },
+) {
+  return withOrgMarketLock(input.orgId, async () => {
+    const state = await loadDopaMarketsState(db, input.orgId);
+    const active = Object.values(state.ensPolicies).filter((p) => p.status === "active");
+    let target: DopaEnsPolicyRecord | undefined;
+    if (input.mode === "weakest") {
+      target = [...active]
+        .filter((p) => !p.eac.adminRoles.includes("ROLE_REGISTRAR"))
+        .sort((a, b) => a.fitness.score - b.fitness.score)[0];
+    } else if (input.ensName) {
+      target = state.ensPolicies[input.ensName];
+    }
+    if (!target) {
+      return {
+        ok: false as const,
+        httpStatus: 404 as const,
+        code: "NO_PRUNABLE_AGENT",
+        message: "No matching active non-registrar agent found to prune.",
+      };
+    }
+    const now = new Date().toISOString();
+    const revokeCalldata = buildRevokeRolesCalldata(
+      target.namehash,
+      target.walletAddress as Address,
+      target.eac.roleBitmapHex,
+    );
+    target.status = "pruned";
+    target.eac = {
+      roles: [],
+      adminRoles: [],
+      roleBitmapHex: "0x0000000000000000",
+      delegatedBy: target.eac.delegatedBy,
+      lastCalldata: revokeCalldata,
+      updatedAt: now,
+    };
+    target.updatedAt = now;
+
+    await ensureActorIdentity(db, input.orgId, input.actorUserId, "person", input.actorName, "Fleet Commander");
+    const receipt = await appendZenReceipt(db, {
+      orgId: input.orgId,
+      actorId: input.actorUserId,
+      actorKind: "person",
+      actionType: "dopa.ens_agent_pruned",
+      epicRef: "ETHG-ENS",
+      targetRef: target.ensName,
+      summary: `Pruned ${target.ensName} (fitness ${target.fitness.score}) and revoked all ENSv2 EAC roles`,
+      payload: { ensName: target.ensName, revokeCalldata, fitness: target.fitness },
+    });
+
+    await persistMarketState(db, input.orgId, state);
+    const verification = await verifyZenLedger(db, input.orgId);
+    return { ok: true as const, pruned: target, receiptId: receipt.receiptId, state, verification };
+  });
+}
+
+export async function updateEnsEacPermissions(
+  db: Database,
+  input:
+    | {
+        orgId: string;
+        action: "set";
+        ensName: string;
+        roles: EnsEacRole[];
+        adminRoles?: EnsEacRole[];
+        actorUserId: string;
+        actorName: string;
+      }
+    | {
+        orgId: string;
+        action: "delegate";
+        fromEns: string;
+        toEns: string;
+        role: EnsEacRole;
+        actorUserId: string;
+        actorName: string;
+      },
+) {
+  return withOrgMarketLock(input.orgId, async () => {
+    const state = await loadDopaMarketsState(db, input.orgId);
+    const now = new Date().toISOString();
+    if (input.action === "delegate") {
+      const from = state.ensPolicies[input.fromEns];
+      const to = state.ensPolicies[input.toEns];
+      if (!from || !to) {
+        return { ok: false as const, httpStatus: 404 as const, code: "ENS_AGENT_UNKNOWN", message: "Unknown ENS agent." };
+      }
+      if (from.status !== "active" || !canDelegateEacRole(from.eac.roleBitmapHex, input.role)) {
+        return {
+          ok: false as const,
+          httpStatus: 403 as const,
+          code: "ENS_EAC_DELEGATION_DENIED",
+          message: `${input.fromEns} lacks admin authority to delegate ${input.role}.`,
+        };
+      }
+      const nextRoles = [...new Set([...to.eac.roles, input.role])];
+      const roleBitmapHex = encodeEacBitmap(nextRoles, to.eac.adminRoles);
+      const calldata = buildGrantRolesCalldata(to.namehash, to.walletAddress as Address, encodeEacBitmap([input.role]));
+      to.status = "active";
+      to.eac = {
+        roles: nextRoles,
+        adminRoles: to.eac.adminRoles,
+        roleBitmapHex,
+        delegatedBy: input.fromEns,
+        lastCalldata: calldata,
+        updatedAt: now,
+      };
+      to.updatedAt = now;
+      await ensureActorIdentity(db, input.orgId, `agent:${from.handle}`, "agent", `@${from.handle}`, from.role);
+      const receipt = await appendZenReceipt(db, {
+        orgId: input.orgId,
+        actorId: `agent:${from.handle}`,
+        actorKind: "agent",
+        actionType: "dopa.ens_eac_delegated",
+        epicRef: "ETHG-ENS",
+        targetRef: to.ensName,
+        summary: `${from.ensName} delegated ${input.role} to ${to.ensName} via ENSv2 EAC`,
+        payload: { fromEns: from.ensName, toEns: to.ensName, role: input.role, calldata, roleBitmapHex },
+      });
+      await persistMarketState(db, input.orgId, state);
+      const verification = await verifyZenLedger(db, input.orgId);
+      return { ok: true as const, policy: to, receiptId: receipt.receiptId, state, verification };
+    }
+
+    const target = state.ensPolicies[input.ensName];
+    if (!target) {
+      return { ok: false as const, httpStatus: 404 as const, code: "ENS_AGENT_UNKNOWN", message: "Unknown ENS agent." };
+    }
+    const adminRoles = input.adminRoles ?? target.eac.adminRoles;
+    const roleBitmapHex = encodeEacBitmap(input.roles, adminRoles);
+    const calldata =
+      input.roles.length > 0
+        ? buildGrantRolesCalldata(target.namehash, target.walletAddress as Address, roleBitmapHex)
+        : buildRevokeRolesCalldata(target.namehash, target.walletAddress as Address, target.eac.roleBitmapHex);
+    target.eac = {
+      roles: [...input.roles],
+      adminRoles: [...adminRoles],
+      roleBitmapHex,
+      delegatedBy: input.actorName,
+      lastCalldata: calldata,
+      updatedAt: now,
+    };
+    target.updatedAt = now;
+    await ensureActorIdentity(db, input.orgId, input.actorUserId, "person", input.actorName, "ENS Owner");
+    const receipt = await appendZenReceipt(db, {
+      orgId: input.orgId,
+      actorId: input.actorUserId,
+      actorKind: "person",
+      actionType: "dopa.ens_eac_updated",
+      epicRef: "ETHG-ENS",
+      targetRef: target.ensName,
+      summary: `${input.actorName} updated ENSv2 EAC bitmap (${roleBitmapHex}) for ${target.ensName}`,
+      payload: { ensName: target.ensName, eac: target.eac },
+    });
+    await persistMarketState(db, input.orgId, state);
+    const verification = await verifyZenLedger(db, input.orgId);
+    return { ok: true as const, policy: target, receiptId: receipt.receiptId, state, verification };
+  });
+}
+
+export async function updateEnsRecords(
+  db: Database,
+  input: {
+    orgId: string;
+    ensName: string;
+    agentContext?: string;
+    mcpEndpoint?: string;
+    a2aEndpoint?: string;
+    ownedAccount?: { address: string; chainId: number; signature: string };
+    paymentPreferences?: Ensip31PaymentPreference[];
+    actorUserId: string;
+    actorName: string;
+  },
+) {
+  return withOrgMarketLock(input.orgId, async () => {
+    const state = await loadDopaMarketsState(db, input.orgId);
+    const target = state.ensPolicies[input.ensName];
+    if (!target) {
+      return { ok: false as const, httpStatus: 404 as const, code: "ENS_AGENT_UNKNOWN", message: "Unknown ENS agent." };
+    }
+    const now = new Date().toISOString();
+    if (input.agentContext !== undefined) target.ensip26.agentContext = input.agentContext;
+    if (input.mcpEndpoint !== undefined) target.ensip26.mcpEndpoint = input.mcpEndpoint;
+    if (input.a2aEndpoint !== undefined) target.ensip26.a2aEndpoint = input.a2aEndpoint;
+    if (input.paymentPreferences) {
+      target.ensip31 = encodeEnsip31PaymentPreferences(input.paymentPreferences);
+    }
+    if (input.ownedAccount) {
+      const check = await verifyOwnedAccountConsent({
+        ensName: target.ensName,
+        address: input.ownedAccount.address,
+        chainId: input.ownedAccount.chainId,
+        signature: input.ownedAccount.signature as Hex,
+      });
+      if (!check.valid) {
+        return {
+          ok: false as const,
+          httpStatus: 422 as const,
+          code: "INVALID_CONSENT_SIGNATURE",
+          message: "ENSIP-28 owned account consent signature verification failed.",
+        };
+      }
+      target.ensip28.ownedAccounts.push({
+        address: input.ownedAccount.address as Address,
+        chainId: input.ownedAccount.chainId,
+        consentMessage: check.consentMessage,
+        signature: input.ownedAccount.signature as Hex,
+        verified: true,
+        signedAt: now,
+      });
+    }
+    target.updatedAt = now;
+    await ensureActorIdentity(db, input.orgId, input.actorUserId, "person", input.actorName, "ENS Owner");
+    const receipt = await appendZenReceipt(db, {
+      orgId: input.orgId,
+      actorId: input.actorUserId,
+      actorKind: "person",
+      actionType: "dopa.ens_records_updated",
+      epicRef: "ETHG-ENS",
+      targetRef: target.ensName,
+      summary: `${input.actorName} updated ENSIP-26/28/31 records for ${target.ensName}`,
+      payload: { ensName: target.ensName, ensip26: target.ensip26, ensip31: target.ensip31 },
+    });
+    await persistMarketState(db, input.orgId, state);
+    const verification = await verifyZenLedger(db, input.orgId);
+    return { ok: true as const, policy: target, receiptId: receipt.receiptId, state, verification };
+  });
+}
+
+export async function syncEnsFromOnchain(
+  db: Database,
+  input: { orgId: string; targetEns: string; resolveName: string; network: "sepolia" | "mainnet"; actorUserId: string; actorName: string },
+  opts?: { mock?: Partial<LiveEnsResolution> },
+) {
+  const resolution = await resolveLiveEnsName(input.resolveName, input.network, opts);
+  return withOrgMarketLock(input.orgId, async () => {
+    const state = await loadDopaMarketsState(db, input.orgId);
+    const target = state.ensPolicies[input.targetEns];
+    if (!target) {
+      return { ok: false as const, httpStatus: 404 as const, code: "ENS_AGENT_UNKNOWN", message: "Unknown target agent." };
+    }
+    const num = (key: string) => {
+      const raw = resolution.records[key];
+      const n = raw ? Number(raw) : NaN;
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+    const auto = num("com.dopa.policy.autoApproveUsd");
+    const maxN = num("com.dopa.policy.maxNotionalUsd");
+    const slip = num("com.dopa.policy.maxSlippageBps");
+    const dd = num("com.dopa.policy.maxDailyDrawdownPct");
+    if (auto !== null) target.autoApproveUsd = auto;
+    if (maxN !== null) target.maxNotionalUsd = Math.max(maxN, target.autoApproveUsd);
+    if (slip !== null) target.maxSlippageBps = slip;
+    if (dd !== null) target.maxDailyDrawdownPct = dd;
+    if (resolution.records["agent-context"]) target.ensip26.agentContext = resolution.records["agent-context"];
+    if (resolution.records["agent-endpoint[mcp]"]) target.ensip26.mcpEndpoint = resolution.records["agent-endpoint[mcp]"];
+    if (resolution.records["agent-endpoint[a2a]"]) target.ensip26.a2aEndpoint = resolution.records["agent-endpoint[a2a]"];
+    target.onchainSync = {
+      network: resolution.network,
+      syncedName: resolution.normalized,
+      resolvedAddress: resolution.resolvedAddress,
+      resolverAddress: resolution.resolverAddress,
+      blockNumber: resolution.blockNumber,
+      syncedAt: resolution.checkedAt,
+    };
+    target.updatedAt = resolution.checkedAt;
+    await persistMarketState(db, input.orgId, state);
+    const verification = await verifyZenLedger(db, input.orgId);
+    return { ok: true as const, resolution, policy: target, state, verification };
+  });
+}
+
+export async function lookupEnsAgentProfile(db: Database | undefined, ensName: string, orgId?: string) {
+  if (!db) return null;
+  await ensureDopaMarketTables(db);
+  let resolvedOrgId = orgId;
+  if (!resolvedOrgId) {
+    const rows = rowsOf<{ org_id: string }>(
+      await db.execute(sql`SELECT org_id FROM dopa_markets_state ORDER BY updated_at DESC LIMIT 1`),
+    );
+    resolvedOrgId = rows[0]?.org_id;
+  }
+  if (!resolvedOrgId) return null;
+  const state = await loadDopaMarketsState(db, resolvedOrgId);
+  const clean = ensName.trim().toLowerCase();
+  const policy = state.ensPolicies[clean];
+  return policy ? { orgId: resolvedOrgId, namespace: state.ensNamespace, policy } : null;
+}
 
 export function registerDopaMarketAppRoutes(
   app: ReturnType<typeof createAppRouter>,
@@ -904,6 +1727,9 @@ export function registerDopaMarketAppRoutes(
       actorUserId: user.id,
       actorName: user.name,
     });
+    if (!res.ok) {
+      return c.json(res, res.httpStatus);
+    }
     publishBridgeEvent(orgId, "dopa_markets_updated", { track: "x402", invoiceId: res.invoiceId });
     return c.json(res);
   });
@@ -979,6 +1805,163 @@ export function registerDopaMarketAppRoutes(
       actorName: user.name,
     });
     publishBridgeEvent(orgId, "dopa_markets_updated", { track: "ens", ensName: parsed.ensName });
+    return c.json(res);
+  });
+
+  app.post("/organizations/:orgId/zen/markets/ens/namespace", async (c) => {
+    const orgId = c.req.param("orgId");
+    const user = c.get("user");
+    if (!(await ensureNonGuest(deps.db, user.id, orgId))) {
+      return c.json({ ok: false, code: "FORBIDDEN_GUEST", message: "External guests cannot update ENS namespace." }, 403);
+    }
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        parentDomain: parentEnsSchema,
+        network: z.enum(["sepolia", "mainnet"]).default("sepolia"),
+      })
+      .parse(raw);
+    const res = await updateEnsNamespace(deps.db, { orgId, ...parsed, actorUserId: user.id, actorName: user.name });
+    publishBridgeEvent(orgId, "dopa_markets_updated", { track: "ens", parentDomain: parsed.parentDomain });
+    return c.json(res);
+  });
+
+  app.post("/organizations/:orgId/zen/markets/ens/fleet/spawn", async (c) => {
+    const orgId = c.req.param("orgId");
+    const user = c.get("user");
+    if (!(await ensureNonGuest(deps.db, user.id, orgId))) {
+      return c.json({ ok: false, code: "FORBIDDEN_GUEST", message: "External guests cannot spawn ENS agents." }, 403);
+    }
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        label: z.string().min(2).max(32),
+        role: z.string().min(2).max(80).default("Arbitrage & Execution Bot"),
+        autoApproveUsd: z.number().min(0).max(500000).default(400),
+        maxNotionalUsd: z.number().positive().max(1000000).default(4000),
+        maxSlippageBps: z.number().int().min(1).max(500).default(30),
+        maxDailyDrawdownPct: z.number().min(0.1).max(25).default(3),
+        roles: z.array(eacRoleSchema).default(["ROLE_EXECUTE_SWAP", "ROLE_SET_TEXT"]),
+        adminRoles: z.array(eacRoleSchema).default([]),
+      })
+      .parse(raw);
+    const res = await spawnEnsFleetAgent(deps.db, { orgId, ...parsed, actorUserId: user.id, actorName: user.name });
+    if (!res.ok) return c.json(res, res.httpStatus);
+    publishBridgeEvent(orgId, "dopa_markets_updated", { track: "ens", spawned: res.policy.ensName });
+    return c.json(res);
+  });
+
+  app.post("/organizations/:orgId/zen/markets/ens/fleet/prune", async (c) => {
+    const orgId = c.req.param("orgId");
+    const user = c.get("user");
+    if (!(await ensureNonGuest(deps.db, user.id, orgId))) {
+      return c.json({ ok: false, code: "FORBIDDEN_GUEST", message: "External guests cannot prune ENS agents." }, 403);
+    }
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        ensName: agentEnsSchema.optional(),
+        mode: z.enum(["specific", "weakest"]).default("weakest"),
+      })
+      .parse(raw);
+    const res = await pruneEnsFleetAgent(deps.db, { orgId, ...parsed, actorUserId: user.id, actorName: user.name });
+    if (!res.ok) return c.json(res, res.httpStatus);
+    publishBridgeEvent(orgId, "dopa_markets_updated", { track: "ens", pruned: res.pruned.ensName });
+    return c.json(res);
+  });
+
+  app.post("/organizations/:orgId/zen/markets/ens/eac", async (c) => {
+    const orgId = c.req.param("orgId");
+    const user = c.get("user");
+    if (!(await ensureNonGuest(deps.db, user.id, orgId))) {
+      return c.json({ ok: false, code: "FORBIDDEN_GUEST", message: "External guests cannot delegate ENS EAC roles." }, 403);
+    }
+    const raw = await c.req.json().catch(() => ({}));
+    const setSchema = z.object({
+      action: z.literal("set").default("set"),
+      ensName: agentEnsSchema,
+      roles: z.array(eacRoleSchema),
+      adminRoles: z.array(eacRoleSchema).optional(),
+    });
+    const delegateSchema = z.object({
+      action: z.literal("delegate"),
+      fromEns: agentEnsSchema,
+      toEns: agentEnsSchema,
+      role: eacRoleSchema,
+    });
+    const parsed = z.union([delegateSchema, setSchema]).parse(raw);
+    const res = await updateEnsEacPermissions(deps.db, { orgId, ...parsed, actorUserId: user.id, actorName: user.name });
+    if (!res.ok) return c.json(res, res.httpStatus);
+    publishBridgeEvent(orgId, "dopa_markets_updated", { track: "ens", eacUpdated: res.policy.ensName });
+    return c.json(res);
+  });
+
+  app.post("/organizations/:orgId/zen/markets/ens/records", async (c) => {
+    const orgId = c.req.param("orgId");
+    const user = c.get("user");
+    if (!(await ensureNonGuest(deps.db, user.id, orgId))) {
+      return c.json({ ok: false, code: "FORBIDDEN_GUEST", message: "External guests cannot update ENSIP records." }, 403);
+    }
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        ensName: agentEnsSchema,
+        agentContext: z.string().min(2).max(500).optional(),
+        mcpEndpoint: z.string().url().max(300).optional(),
+        a2aEndpoint: z.string().url().max(300).optional(),
+        ownedAccount: z
+          .object({
+            address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+            chainId: z.number().int().positive(),
+            signature: z.string().regex(/^0x[a-fA-F0-9]+$/),
+          })
+          .optional(),
+        paymentPreferences: z
+          .array(
+            z.object({
+              chainId: z.number().int().positive(),
+              chainName: z.string().min(1).max(32),
+              assetSymbol: z.string().min(1).max(16),
+              tokenAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/).optional(),
+            }),
+          )
+          .min(1)
+          .max(6)
+          .optional(),
+      })
+      .parse(raw);
+    const res = await updateEnsRecords(deps.db, { orgId, ...parsed, actorUserId: user.id, actorName: user.name });
+    if (!res.ok) return c.json(res, res.httpStatus);
+    publishBridgeEvent(orgId, "dopa_markets_updated", { track: "ens", ensName: res.policy.ensName });
+    return c.json(res);
+  });
+
+  app.get("/organizations/:orgId/zen/markets/ens/resolve", async (c) => {
+    const orgId = c.req.param("orgId");
+    const user = c.get("user");
+    await requirePermission(deps.db, user.id, orgId, "read");
+    const name = c.req.query("name")?.trim() || "ens.eth";
+    const network = c.req.query("network") === "mainnet" ? "mainnet" : "sepolia";
+    const resolution = await resolveLiveEnsName(name, network);
+    return c.json({ ok: true, resolution });
+  });
+
+  app.post("/organizations/:orgId/zen/markets/ens/sync", async (c) => {
+    const orgId = c.req.param("orgId");
+    const user = c.get("user");
+    if (!(await ensureNonGuest(deps.db, user.id, orgId))) {
+      return c.json({ ok: false, code: "FORBIDDEN_GUEST", message: "External guests cannot sync ENS records." }, 403);
+    }
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        targetEns: agentEnsSchema,
+        resolveName: z.string().min(3).max(120),
+        network: z.enum(["sepolia", "mainnet"]).default("sepolia"),
+      })
+      .parse(raw);
+    const res = await syncEnsFromOnchain(deps.db, { orgId, ...parsed, actorUserId: user.id, actorName: user.name });
+    if (!res.ok) return c.json(res, res.httpStatus);
     return c.json(res);
   });
 

@@ -3,6 +3,10 @@ import { createMemoryPubSub } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
 import { createLocalKeyWrapper } from "@agenteschat/engine";
+import { Hono } from "hono";
+import { verifyMessage } from "viem";
+import { signOwnedAccountConsent } from "./ensv2";
+import { zenModule } from "./module";
 import { verifyX402SignalRequest } from "./dopa-markets";
 import { verifyZenLedger } from "./ledger";
 import { zenAppRoutes } from "./routes";
@@ -210,6 +214,12 @@ describe("Dopa ETHGlobal Agentic Markets 4-track integration", () => {
       { path: "x402/pay", body: { agentEns: "astra.dopa.eth", amountSats: 250 } },
       { path: "uniswap/swap", body: { agentEns: "ada.dopa.eth", pair: "ETH/USDC", notionalUsd: 100, slippageBps: 10, stopLossBound: true } },
       { path: "ens/policy", body: { ensName: "ada.dopa.eth", autoApproveUsd: 100, maxNotionalUsd: 1000, maxSlippageBps: 20, maxDailyDrawdownPct: 2 } },
+      { path: "ens/namespace", body: { parentDomain: "hack.eth", network: "sepolia" } },
+      { path: "ens/fleet/spawn", body: { label: "guestbot", role: "Blocked" } },
+      { path: "ens/fleet/prune", body: { mode: "weakest" } },
+      { path: "ens/eac", body: { action: "set", ensName: "ada.dopa.eth", roles: [] } },
+      { path: "ens/records", body: { ensName: "ada.dopa.eth", agentContext: "blocked" } },
+      { path: "ens/sync", body: { targetEns: "ada.dopa.eth", resolveName: "ens.eth", network: "mainnet" } },
       { path: "hedera/tx", body: { kind: "fee", amountUsd: 10, memo: "guest probe" } },
     ]) {
       const guestRes = await guestRouter.request(`/organizations/${seededOrgId}/zen/markets/${ep.path}`, {
@@ -220,5 +230,168 @@ describe("Dopa ETHGlobal Agentic Markets 4-track integration", () => {
       expect(guestRes.status).toBe(403);
       expect(((await guestRes.json()) as { code: string }).code).toBe("FORBIDDEN_GUEST");
     }
+  });
+
+  test("ENSv2 fleet spawn/prune, EAC role delegation & swap gating, ENSIP 25/26/28/31, and live A2A/MCP discovery", async () => {
+    const ownerRouter = createRouterForUser(handle.db, keyWrapper, ownerUser);
+
+    // 1. Spawn new bot subname arb.dopa.eth
+    const spawnRes = await ownerRouter.request(`/organizations/${seededOrgId}/zen/markets/ens/fleet/spawn`, {
+      method: "POST",
+      headers: { origin: "http://127.0.0.1:8790", "content-type": "application/json" },
+      body: JSON.stringify({
+        label: "arb",
+        role: "Cross-DEX Arbitrage Bot",
+        autoApproveUsd: 350,
+        maxNotionalUsd: 3000,
+        maxSlippageBps: 20,
+        roles: ["ROLE_EXECUTE_SWAP", "ROLE_SET_TEXT"],
+      }),
+    });
+    expect(spawnRes.status).toBe(200);
+    const spawnJson = (await spawnRes.json()) as {
+      ok: boolean;
+      policy: {
+        ensName: string;
+        namehash: string;
+        walletAddress: `0x${string}`;
+        eac: { roles: string[]; roleBitmapHex: string; lastCalldata: string };
+        ensip25: { textKey: string; value: string };
+        ensip26: { a2aEndpoint: string; mcpEndpoint: string };
+        ensip28: { ownedAccounts: Array<{ address: `0x${string}`; consentMessage: string; signature: `0x${string}`; verified: boolean }> };
+        ensip31: { encodedHex: string; preferences: Array<{ assetSymbol: string }> };
+      };
+    };
+    const arb = spawnJson.policy;
+    expect(arb.ensName).toBe("arb.dopa.eth");
+    expect(arb.namehash).toStartWith("0x");
+    expect(arb.ensip25.textKey).toStartWith("agent-registration[0x00010000");
+    expect(arb.ensip25.value).toBe("1");
+    expect(arb.ensip31.encodedHex).toStartWith("0x");
+    expect(arb.ensip31.preferences[0]?.assetSymbol).toBe("USDC");
+
+    // Verify ENSIP-28 EIP-191 signature cryptographically using viem
+    const owned = arb.ensip28.ownedAccounts[0]!;
+    expect(owned.verified).toBe(true);
+    const sigValid = await verifyMessage({
+      address: owned.address,
+      message: owned.consentMessage,
+      signature: owned.signature,
+    });
+    expect(sigValid).toBe(true);
+
+    // 2. Agent-to-agent EAC delegation: lia.dopa.eth (has ROLE_PAY_X402 admin) delegates to arb.dopa.eth
+    const delOk = await ownerRouter.request(`/organizations/${seededOrgId}/zen/markets/ens/eac`, {
+      method: "POST",
+      headers: { origin: "http://127.0.0.1:8790", "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "delegate",
+        fromEns: "lia.dopa.eth",
+        toEns: "arb.dopa.eth",
+        role: "ROLE_PAY_X402",
+      }),
+    });
+    expect(delOk.status).toBe(200);
+    const delJson = (await delOk.json()) as { policy: { eac: { roles: string[]; lastCalldata: string } } };
+    expect(delJson.policy.eac.roles).toContain("ROLE_PAY_X402");
+    expect(delJson.policy.eac.lastCalldata).toStartWith("0x");
+
+    // Failure path: ada.dopa.eth has NO admin roles so delegating fails with 403 ENS_EAC_DELEGATION_DENIED
+    const delDenied = await ownerRouter.request(`/organizations/${seededOrgId}/zen/markets/ens/eac`, {
+      method: "POST",
+      headers: { origin: "http://127.0.0.1:8790", "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "delegate",
+        fromEns: "ada.dopa.eth",
+        toEns: "arb.dopa.eth",
+        role: "ROLE_TREASURY_SPEND",
+      }),
+    });
+    expect(delDenied.status).toBe(403);
+    expect(((await delDenied.json()) as { code: string }).code).toBe("ENS_EAC_DELEGATION_DENIED");
+
+    // 3. Public ENSIP-26 A2A & MCP endpoints reflect live EAC permissions
+    const pubRouter = new Hono();
+    zenModule.registerRoutes!(
+      pubRouter as unknown as Parameters<NonNullable<typeof zenModule.registerRoutes>>[0],
+      { db: handle.db, adapters: { keyWrapper } } as unknown as Parameters<NonNullable<typeof zenModule.registerRoutes>>[1],
+    );
+    const a2aRes = await pubRouter.request("/markets/ens/agent/arb.dopa.eth/a2a");
+    expect(a2aRes.status).toBe(200);
+    const a2aJson = (await a2aRes.json()) as { protocol: string; ensName: string; eacPermissions: { roles: string[] } };
+    expect(a2aJson.protocol).toBe("A2A/1.0");
+    expect(a2aJson.ensName).toBe("arb.dopa.eth");
+    expect(a2aJson.eacPermissions.roles).toContain("ROLE_PAY_X402");
+
+    const mcpRes = await pubRouter.request("/markets/ens/agent/arb.dopa.eth/mcp");
+    expect(mcpRes.status).toBe(200);
+    const mcpJson = (await mcpRes.json()) as { tools: Array<{ name: string }> };
+    expect(mcpJson.tools.some((t) => t.name === "dopa_uniswap_v4_swap")).toBe(true);
+    expect(mcpJson.tools.some((t) => t.name === "dopa_tachi_x402_pay")).toBe(true);
+
+    // 4. Failure path: bad ENSIP-28 consent signature fails closed (422 INVALID_CONSENT_SIGNATURE)
+    const legitSigned = await signOwnedAccountConsent({ ensName: "arb.dopa.eth", chainId: 11155111, seed: "extra-wallet" });
+    const badConsentRes = await ownerRouter.request(`/organizations/${seededOrgId}/zen/markets/ens/records`, {
+      method: "POST",
+      headers: { origin: "http://127.0.0.1:8790", "content-type": "application/json" },
+      body: JSON.stringify({
+        ensName: "arb.dopa.eth",
+        ownedAccount: {
+          address: legitSigned.address,
+          chainId: 11155111,
+          signature: "0x" + "11".repeat(65),
+        },
+      }),
+    });
+    expect(badConsentRes.status).toBe(422);
+    expect(((await badConsentRes.json()) as { code: string }).code).toBe("INVALID_CONSENT_SIGNATURE");
+
+    // 5. EAC enforcement on swap: revoke ROLE_EXECUTE_SWAP -> swap blocked (422 ENS_EAC_ROLE_MISSING)
+    const revokeRes = await ownerRouter.request(`/organizations/${seededOrgId}/zen/markets/ens/eac`, {
+      method: "POST",
+      headers: { origin: "http://127.0.0.1:8790", "content-type": "application/json" },
+      body: JSON.stringify({
+        action: "set",
+        ensName: "arb.dopa.eth",
+        roles: ["ROLE_SET_TEXT"],
+      }),
+    });
+    expect(revokeRes.status).toBe(200);
+
+    const blockedSwap = await ownerRouter.request(`/organizations/${seededOrgId}/zen/markets/uniswap/swap`, {
+      method: "POST",
+      headers: { origin: "http://127.0.0.1:8790", "content-type": "application/json" },
+      body: JSON.stringify({
+        agentEns: "arb.dopa.eth",
+        pair: "ETH/USDC",
+        notionalUsd: 200,
+        slippageBps: 10,
+        stopLossBound: true,
+      }),
+    });
+    expect(blockedSwap.status).toBe(422);
+    expect(((await blockedSwap.json()) as { code: string }).code).toBe("ENS_EAC_ROLE_MISSING");
+
+    // 6. Prune bot -> revokes all roles and fails future swaps (422 ENS_AGENT_PRUNED)
+    const pruneRes = await ownerRouter.request(`/organizations/${seededOrgId}/zen/markets/ens/fleet/prune`, {
+      method: "POST",
+      headers: { origin: "http://127.0.0.1:8790", "content-type": "application/json" },
+      body: JSON.stringify({ mode: "specific", ensName: "arb.dopa.eth" }),
+    });
+    expect(pruneRes.status).toBe(200);
+
+    const prunedSwap = await ownerRouter.request(`/organizations/${seededOrgId}/zen/markets/uniswap/swap`, {
+      method: "POST",
+      headers: { origin: "http://127.0.0.1:8790", "content-type": "application/json" },
+      body: JSON.stringify({
+        agentEns: "arb.dopa.eth",
+        pair: "ETH/USDC",
+        notionalUsd: 200,
+        slippageBps: 10,
+        stopLossBound: true,
+      }),
+    });
+    expect(prunedSwap.status).toBe(422);
+    expect(((await prunedSwap.json()) as { code: string }).code).toBe("ENS_AGENT_PRUNED");
   });
 });
