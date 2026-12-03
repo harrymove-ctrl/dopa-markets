@@ -631,6 +631,25 @@ export function Sidebar() {
             <span className="sidebar__item-label">AI Staff</span>
             <CountChip className="sidebar__count">24/7</CountChip>
           </Link>
+          <Link
+            to="/onboarding"
+            className="sidebar__item"
+            title={rail ? "New Workspace" : undefined}
+            data-testid="sidebar-new-workspace-link"
+          >
+            <Icon name="plus" />
+            <span className="sidebar__item-label">New Workspace</span>
+            <CountChip className="sidebar__count">5 steps</CountChip>
+          </Link>
+          <Link
+            to="/landing"
+            className="sidebar__item"
+            title={rail ? "Landing Page" : undefined}
+            data-testid="sidebar-landing-link"
+          >
+            <Icon name="globe" />
+            <span className="sidebar__item-label">Landing Page</span>
+          </Link>
           <button
             type="button"
             className="sidebar__item"

@@ -96,6 +96,8 @@ export function CommandMenu() {
     }
     const pages = [
       { key: "home", to: "/org/$orgId/home", icon: "home", label: t("shell.home") },
+      { key: "landing", to: "/landing", icon: "globe", label: "Landing Page" },
+      { key: "onboarding", to: "/onboarding", icon: "plus", label: "Create Workspace (Onboarding)" },
       { key: "markets", to: "/org/$orgId/markets", icon: "chart", label: "Autonomous Market Desk" },
       { key: "staff", to: "/org/$orgId/staff", icon: "computerMac", label: "AI Staff (24/7)" },
       { key: "dashboards", to: "/org/$orgId/dashboards", icon: "chart", label: t("dashboards.title") },

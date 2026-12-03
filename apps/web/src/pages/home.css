@@ -259,3 +259,16 @@ html:not([data-pointer]) .home-continue:focus-visible {
     transition: none;
   }
 }
+
+.home-setup__card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.home-setup__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

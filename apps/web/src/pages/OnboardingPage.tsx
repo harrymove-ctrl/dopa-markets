@@ -700,7 +700,7 @@ export function OnboardingPage() {
       <aside className="onb__rail">
         <div className="onb__top">
           <span className="onb__brand">
-            <Logo size={22} />
+            <Logo size={22} name="dopa" />
           </span>
           <Menu
             align={phone ? "end" : "start"}

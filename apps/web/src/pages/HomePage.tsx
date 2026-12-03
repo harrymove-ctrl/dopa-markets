@@ -29,7 +29,7 @@ import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { dayPart } from "@agenteschat/client/lib/welcome";
 import { WORKING_POLL_MS, type WorkItem, workByAgent, workingNow } from "@agenteschat/client/lib/working";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
-import { Composer, EmptyState, GroupHeading, Icon, PageHeader, Select } from "@agenteschat/ui";
+import { Button, Card, Composer, EmptyState, GroupHeading, Icon, PageHeader, Select, StepTrack } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -141,6 +141,55 @@ export function HomePage() {
 
       {/* Being deleted, the workspace takes no message: the line on top says why. */}
       {askable.length > 0 && !org.deletion && <AskAgent agents={askable} composer={composer} />}
+
+      {!org.deletion && (
+        <section className="home-sec home-setup" aria-label="Workspace onboarding and landing launchpad" data-testid="home-onboarding-launchpad">
+          <GroupHeading
+            title="Onboarding & Workspace Setup"
+            count="5 steps"
+            aside={
+              <Link className="home-sec__more" to="/landing" data-testid="home-landing-link">
+                Landing Page
+              </Link>
+            }
+          />
+          <Card padded className="home-setup__card">
+            <StepTrack
+              steps={[
+                { key: "purpose", icon: "agent", label: "01 Purpose", state: "done" },
+                { key: "name", icon: "home", label: "02 Name & Zone", state: "done" },
+                { key: "team", icon: "members", label: "03 Team Roster", state: "done" },
+                { key: "ai", icon: "bolt", label: "04 AI & Guardrails", state: "now" },
+                { key: "launch", icon: "check", label: "05 Invite & Open", state: "after" },
+              ]}
+            />
+            <div className="home-setup__actions">
+              <Button size="sm" variant="primary" icon="plus" asChild>
+                <Link to="/onboarding" data-testid="home-create-workspace-btn">
+                  Create New Workspace
+                </Link>
+              </Button>
+              <Button size="sm" variant="default" icon="globe" asChild>
+                <Link to="/landing" data-testid="home-open-landing-btn">
+                  Open Landing Page
+                </Link>
+              </Button>
+              <Button size="sm" variant="default" icon="agent" asChild>
+                <Link to="/org/$orgId/agents/new" params={{ orgId: org.id }}>
+                  New Market Agent
+                </Link>
+              </Button>
+              {lodi && (
+                <Button size="sm" variant="ghost" icon="message" asChild>
+                  <Link to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId: lodi.id }}>
+                    Lodi Onboarding Checklist
+                  </Link>
+                </Button>
+              )}
+            </div>
+          </Card>
+        </section>
+      )}
 
       <HomeMural
         orgId={org.id}
