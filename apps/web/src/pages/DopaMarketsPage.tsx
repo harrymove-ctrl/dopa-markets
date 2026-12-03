@@ -1,26 +1,28 @@
 import {
   Alert,
+  ApprovalCard,
   Button,
   Card,
   CardFooter,
-  CardHeader,
   CheckboxPill,
   Chip,
   CountChip,
   FactStrip,
+  GroupHeading,
   Icon,
   Input,
   List,
   ListRow,
   Meter,
+  OptionCard,
   PageHeader,
   Select,
   StepTrack,
-  TabPanel,
-  Tabs,
+  WidgetCard,
 } from "@agenteschat/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -28,7 +30,7 @@ import { useDirectory } from "@/hooks/useDirectory";
 import "./dopa-markets.css";
 
 type AgentEns = "ada.dopa.eth" | "theo.dopa.eth" | "lia.dopa.eth" | "astra.dopa.eth";
-type MarketTab = "overview" | "x402" | "uniswap" | "ens" | "hedera";
+type TrackKey = "uniswap" | "x402" | "ens" | "hedera";
 
 interface EnsPolicyRecord {
   ensName: AgentEns;
@@ -153,9 +155,10 @@ export function DopaMarketsPage() {
   const { org } = useOrg();
   const orgId = org.id;
   const dir = useDirectory(orgId);
+  const { i18n } = useTranslation();
   const qc = useQueryClient();
 
-  const [tab, setTab] = useState<MarketTab>("overview");
+  const [activeTrack, setActiveTrack] = useState<TrackKey>("uniswap");
   const [x402Probe, setX402Probe] = useState<SignalProbeResult | null>(null);
   const [swapPair, setSwapPair] = useState("ETH/USDC");
   const [swapNotional, setSwapNotional] = useState("1850");
@@ -168,6 +171,7 @@ export function DopaMarketsPage() {
   const [autoApproveInput, setAutoApproveInput] = useState("500");
   const [maxSlippageInput, setMaxSlippageInput] = useState("35");
   const [maxNotionalInput, setMaxNotionalInput] = useState("5000");
+  const [maxDrawdownInput, setMaxDrawdownInput] = useState("3");
   const [ensNotice, setEnsNotice] = useState<string | null>(null);
   const [hederaNotice, setHederaNotice] = useState<string | null>(null);
 
@@ -188,6 +192,7 @@ export function DopaMarketsPage() {
     setAutoApproveInput(String(policy.autoApproveUsd));
     setMaxSlippageInput(String(policy.maxSlippageBps));
     setMaxNotionalInput(String(policy.maxNotionalUsd));
+    setMaxDrawdownInput(String(policy.maxDailyDrawdownPct));
   }, [marketsQuery.data, selectedEns]);
 
   const invalidateAll = () => {
@@ -216,7 +221,7 @@ export function DopaMarketsPage() {
     setX402Probe({
       httpStatus: res.status,
       ok: res.ok,
-      summary: `HTTP ${res.status} Settled · ${String(signal.pair ?? "BTC/USDC")} ${String(signal.regime ?? "ACCUMULATION")} (${String(signal.bias ?? "LONG")})`,
+      summary: `HTTP ${res.status} Unlocked · ${String(signal.pair ?? "BTC/USDC")} ${String(signal.regime ?? "ACCUMULATION")} (${String(signal.bias ?? "LONG")})`,
       payload,
     });
   };
@@ -281,7 +286,7 @@ export function DopaMarketsPage() {
         tone: "neutral",
         text:
           payload.status === "staged_warrant"
-            ? `Staged Hold-to-Approve warrant ${payload.warrant?.id ?? ""} above ENS auto-approve cap.`
+            ? `Staged warrant ${payload.warrant?.id ?? ""} above ENS auto-approve cap.`
             : (payload.swap?.summary ?? "Swap executed inside ENS risk bounds (+$18.50 fee earned)."),
       });
       return payload;
@@ -294,6 +299,7 @@ export function DopaMarketsPage() {
       const autoApproveUsd = Number(autoApproveInput);
       const maxSlippageBps = Number(maxSlippageInput);
       const maxNotionalUsd = Number(maxNotionalInput);
+      const maxDailyDrawdownPct = Number(maxDrawdownInput);
       const res = await fetch(`/api/app/organizations/${orgId}/zen/markets/ens/policy`, {
         method: "POST",
         credentials: "include",
@@ -303,8 +309,7 @@ export function DopaMarketsPage() {
           autoApproveUsd: Number.isFinite(autoApproveUsd) ? autoApproveUsd : 500,
           maxNotionalUsd: Number.isFinite(maxNotionalUsd) ? maxNotionalUsd : 5000,
           maxSlippageBps: Number.isFinite(maxSlippageBps) ? maxSlippageBps : 35,
-          maxDailyDrawdownPct:
-            marketsQuery.data?.state.ensPolicies[selectedEns]?.maxDailyDrawdownPct ?? 3,
+          maxDailyDrawdownPct: Number.isFinite(maxDailyDrawdownPct) ? maxDailyDrawdownPct : 3,
         }),
       });
       const payload = (await res.json().catch(() => ({}))) as { receiptId?: string; message?: string };
@@ -333,10 +338,10 @@ export function DopaMarketsPage() {
 
   if (marketsQuery.isLoading) {
     return (
-      <div className="ac-page dm-page" data-testid="dopa-markets-page">
+      <div className="page page--list dm-page" data-testid="dopa-markets-page">
         <PageHeader
-          title="Autonomous Market Desk"
-          meta="ETHGlobal Agentic Markets across Tachi BTC x402, Uniswap v4 DopaRiskGuardHook, ENS ERC-8004, and Hedera HTS/HCS."
+          title="Markets"
+          meta="Autonomous agentic markets under ENS caps, Uniswap v4 hooks, Tachi x402, and Hedera HCS."
         />
         <LoadingList count={4} />
       </div>
@@ -345,9 +350,9 @@ export function DopaMarketsPage() {
 
   if (marketsQuery.isError || !marketsQuery.data) {
     return (
-      <div className="ac-page dm-page" data-testid="dopa-markets-page">
+      <div className="page page--list dm-page" data-testid="dopa-markets-page">
         <PageHeader
-          title="Autonomous Market Desk"
+          title="Markets"
           meta="Execute verifiable agentic market flows inside ENS and Uniswap v4 risk bounds."
         />
         <ErrorState error={marketsQuery.error} onRetry={() => void marketsQuery.refetch()} />
@@ -358,17 +363,61 @@ export function DopaMarketsPage() {
   const { state, verification, receipts } = marketsQuery.data;
   const activePolicy = state.ensPolicies[selectedEns];
   const swapPolicy = state.ensPolicies[swapAgentEns];
+  const adaAgent = agentByHandle.get("ada");
+  const theoAgent = agentByHandle.get("theo");
+  const liaAgent = agentByHandle.get("lia");
+  const astraAgent = agentByHandle.get("astra");
+  const latestWarrant = state.uniswap.warrants[0] ?? null;
+
+  const trackMeta: Array<{
+    key: TrackKey;
+    title: string;
+    sub: string;
+    agent: typeof adaAgent;
+    badge: string;
+    tone: "done" | "waiting" | "neutral";
+  }> = [
+    {
+      key: "uniswap",
+      title: "Uniswap v4 Hook",
+      sub: `${state.uniswap.executedCount} filled · ${state.uniswap.warrants.length} warrant`,
+      agent: adaAgent,
+      badge: state.uniswap.lastStatus === "reverted" ? "Reverted" : "Guarded",
+      tone: state.uniswap.lastStatus === "reverted" ? "waiting" : "done",
+    },
+    {
+      key: "x402",
+      title: "Tachi BTC x402",
+      sub: `${state.x402.settledCount} settled (${state.x402.totalSatsPaid} sats)`,
+      agent: astraAgent,
+      badge: x402Probe?.httpStatus === 402 ? "402 Open" : "Ready",
+      tone: x402Probe?.httpStatus === 402 ? "waiting" : "done",
+    },
+    {
+      key: "ens",
+      title: "ENS ERC-8004 Policy",
+      sub: `${activePolicy.ensName} <= $${activePolicy.maxNotionalUsd}`,
+      agent: theoAgent,
+      badge: "4 names",
+      tone: "neutral",
+    },
+    {
+      key: "hedera",
+      title: "Hedera Treasury",
+      sub: `+$${state.hedera.netMarginUsd.toFixed(2)} · ${state.hedera.runwayHours}h runway`,
+      agent: liaAgent,
+      badge: `HCS #${state.hedera.hcsSeq}`,
+      tone: "done",
+    },
+  ];
 
   return (
-    <div className="ac-page dm-page" data-testid="dopa-markets-page">
+    <div className="page page--list dm-page" data-testid="dopa-markets-page">
       <PageHeader
-        title="Autonomous Market Desk"
-        meta="Tachi BTC HTTP x402 orderflow, Uniswap v4 DopaRiskGuardHook, ENS ERC-8004 caps, and Hedera self-sustaining treasury."
+        title="Markets"
+        meta="Autonomous agentic markets under ENS caps, Uniswap v4 hooks, Tachi x402, and Hedera HCS."
         actions={
           <>
-            <Chip icon="shield" tone="done">
-              ENS Bounded
-            </Chip>
             <Chip icon="check" tone="done">
               {verification.m5ProvenanceRate} Signed ({verification.verifiedReceipts})
             </Chip>
@@ -379,488 +428,567 @@ export function DopaMarketsPage() {
               loading={marketsQuery.isRefetching}
               onClick={() => void marketsQuery.refetch()}
             >
-              Refresh State
+              Refresh
             </Button>
           </>
         }
-      >
-        <Tabs<MarketTab>
-          variant="segmented"
-          label="Market Desk Tracks"
-          value={tab}
-          onValueChange={setTab}
-          items={[
-            { value: "overview", label: "Overview", count: 4 },
-            { value: "x402", label: "Tachi x402", count: state.x402.settledCount },
-            { value: "uniswap", label: "Uniswap v4", count: state.uniswap.warrants.length },
-            { value: "ens", label: "ENS Policy", count: AGENT_ENS_LIST.length },
-            { value: "hedera", label: "Hedera HCS", count: state.hedera.hcsSeq },
-          ]}
-        >
-          <TabPanel value="overview">
-            <div className="dm-stack">
-              <FactStrip
-                facts={[
-                  {
-                    key: "x402",
-                    icon: "bolt",
-                    label: "Tachi x402",
-                    value: `${state.x402.settledCount} settled (${state.x402.totalSatsPaid} sats)`,
-                    tone: "done",
-                  },
-                  {
-                    key: "uniswap",
-                    icon: "swap",
-                    label: "Uniswap v4",
-                    value: `${state.uniswap.executedCount} filled · ${state.uniswap.warrants.length} staged`,
-                    tone: state.uniswap.warrants.length > 0 ? "waiting" : "done",
-                  },
-                  {
-                    key: "ens",
-                    icon: "key",
-                    label: "ENS ERC-8004",
-                    value: `${activePolicy.ensName} <= $${activePolicy.maxNotionalUsd}`,
-                    tone: "neutral",
-                  },
-                  {
-                    key: "hedera",
-                    icon: "coin",
-                    label: "Hedera Treasury",
-                    value: `+$${state.hedera.netMarginUsd.toFixed(2)} (${state.hedera.runwayHours}h runway)`,
-                    tone: "done",
-                  },
-                ]}
-              />
+      />
 
-              <div className="dm-grid">
-                <Card padded className="dm-card" data-testid="market-card-x402">
-                  <CardHeader
-                    icon="bolt"
-                    title="Tachi BTC · HTTP x402"
-                    subtitle="Pay-Per-Signal Orderflow Gate"
-                    action={<Chip tone="done">{state.x402.settledCount} settled</Chip>}
-                  />
-                  <div className="dm-card__body">
-                    <p className="dm-card__copy">
-                      Requests <code>/api/markets/x402/signal</code> without a token to receive a live HTTP 402 challenge,
-                      then settles 250 sats via <code>@astra</code> on Tachi SatVM.
-                    </p>
-                    {x402Probe && (
-                      <div className="dm-status-banner">
-                        <Alert tone={x402Probe.httpStatus === 402 ? "neutral" : "neutral"}>
-                          {x402Probe.summary}
-                        </Alert>
-                      </div>
-                    )}
-                    <div className="dm-actions">
-                      <Button
-                        size="sm"
-                        variant="default"
-                        loading={requestSignalMutation.isPending}
-                        data-testid="x402-request-btn"
-                        onClick={() => requestSignalMutation.mutate()}
-                      >
-                        Request Signal (HTTP 402)
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        loading={payX402Mutation.isPending}
-                        data-testid="x402-pay-btn"
-                        onClick={() => payX402Mutation.mutate()}
-                      >
-                        Pay 250 sats via @astra
-                      </Button>
+      <div className="wgrid dm-board" aria-label="Market telemetry overview">
+        <div className="wb-cell" data-w="1" data-h="1" data-selected={activeTrack === "hedera" ? "true" : undefined}>
+          <WidgetCard
+            title="Hedera Net Margin"
+            face={liaAgent ? <AgentAvatar agentId={liaAgent.id} name={liaAgent.name} size="xs" /> : undefined}
+            color="teal"
+            status="ok"
+            size={{ w: 1, h: 1 }}
+            locale={i18n.language}
+            spec={{
+              kind: "kpi",
+              value: Math.round(state.hedera.netMarginUsd * 100) / 100,
+              prefix: "+$",
+              delta: { text: `${state.hedera.runwayHours}h runway`, up: true },
+              note: `$${state.hedera.earnedFeesUsd.toFixed(0)} fees · $${state.hedera.computeSpendUsd.toFixed(0)} compute`,
+              spark: [148, 172, 195, 218, 225, state.hedera.netMarginUsd],
+            }}
+            footer={`HCS ${state.hedera.hcsTopicId}`}
+            onOpen={() => setActiveTrack("hedera")}
+          />
+        </div>
+
+        <div className="wb-cell" data-w="1" data-h="1" data-selected={activeTrack === "uniswap" ? "true" : undefined}>
+          <WidgetCard
+            title="Uniswap v4 Guard"
+            face={adaAgent ? <AgentAvatar agentId={adaAgent.id} name={adaAgent.name} size="xs" /> : undefined}
+            color="indigo"
+            status="ok"
+            size={{ w: 1, h: 1 }}
+            locale={i18n.language}
+            spec={{
+              kind: "kpi",
+              value: state.uniswap.executedCount,
+              suffix: " filled",
+              delta: { text: `${state.uniswap.warrants.length} warrant`, up: true },
+              note: `${swapPolicy.maxSlippageBps} bps max slippage`,
+              spark: [1, 1, 2, 2, 3, Math.max(1, state.uniswap.executedCount + 2)],
+            }}
+            footer="DopaRiskGuardHook"
+            onOpen={() => setActiveTrack("uniswap")}
+          />
+        </div>
+
+        <div className="wb-cell" data-w="1" data-h="1" data-selected={activeTrack === "x402" ? "true" : undefined}>
+          <WidgetCard
+            title="Tachi BTC x402"
+            face={astraAgent ? <AgentAvatar agentId={astraAgent.id} name={astraAgent.name} size="xs" /> : undefined}
+            color="green"
+            status="ok"
+            size={{ w: 1, h: 1 }}
+            locale={i18n.language}
+            spec={{
+              kind: "kpi",
+              value: state.x402.totalSatsPaid,
+              suffix: " sats",
+              delta: { text: `${state.x402.settledCount} settled`, up: true },
+              note: "HTTP 402 pay-per-signal",
+              spark: [120, 150, 180, 210, 250, state.x402.totalSatsPaid],
+            }}
+            footer="SatVM Orderflow"
+            onOpen={() => setActiveTrack("x402")}
+          />
+        </div>
+
+        <div className="wb-cell" data-w="1" data-h="1" data-selected={activeTrack === "ens" ? "true" : undefined}>
+          <WidgetCard
+            title="ENS ERC-8004 Caps"
+            face={theoAgent ? <AgentAvatar agentId={theoAgent.id} name={theoAgent.name} size="xs" /> : undefined}
+            color="amber"
+            status="ok"
+            size={{ w: 1, h: 1 }}
+            locale={i18n.language}
+            spec={{
+              kind: "kpi",
+              value: activePolicy.maxNotionalUsd,
+              prefix: "$",
+              delta: { text: `${activePolicy.maxDailyDrawdownPct}% max DD`, up: true },
+              note: `${activePolicy.ensName} · $${activePolicy.autoApproveUsd} auto`,
+              spark: [2500, 3500, 4000, 4500, 5000, activePolicy.maxNotionalUsd],
+            }}
+            footer="4 .dopa.eth agents"
+            onOpen={() => setActiveTrack("ens")}
+          />
+        </div>
+      </div>
+
+      <div className="dm-workbench">
+        <aside className="dm-rail" aria-label="Execution tracks">
+          {trackMeta.map((track) => (
+            <button
+              key={track.key}
+              type="button"
+              className="dm-track-pick"
+              data-active={activeTrack === track.key ? "true" : undefined}
+              data-testid={`track-pick-${track.key}`}
+              onClick={() => setActiveTrack(track.key)}
+            >
+              <span className="dm-track-pick__top">
+                <span className="dm-track-pick__who">
+                  {track.agent && <AgentAvatar agentId={track.agent.id} name={track.agent.name} size="xs" />}
+                  <span className="dm-track-pick__title">{track.title}</span>
+                </span>
+                <Chip tone={track.tone}>{track.badge}</Chip>
+              </span>
+              <span className="dm-track-pick__sub">{track.sub}</span>
+            </button>
+          ))}
+        </aside>
+
+        <Card padded className="dm-stage" data-testid="market-focal-stage">
+          <div key={activeTrack} className="dm-stage__swap">
+            {activeTrack === "uniswap" && (
+              <>
+                <div className="dm-hero">
+                  <div className="dm-hero__lead">
+                    {adaAgent && <AgentAvatar agentId={adaAgent.id} name={adaAgent.name} size="md" />}
+                    <div className="dm-hero__copy">
+                      <h2 className="dm-hero__title">Uniswap v4 · DopaRiskGuardHook</h2>
+                      <p className="dm-hero__sub">
+                        Enforces {swapPolicy.ensName} limits (&lt;= ${swapPolicy.maxNotionalUsd}, {swapPolicy.maxSlippageBps} bps) inside PoolManager beforeSwap.
+                      </p>
                     </div>
                   </div>
-                  <CardFooter>
-                    Latest invoice: <code>{state.x402.lastInvoiceId}</code> · {state.x402.totalSatsPaid} sats total
-                  </CardFooter>
-                </Card>
+                  <Chip icon="swap" tone={state.uniswap.lastStatus === "reverted" ? "waiting" : "done"}>
+                    {state.uniswap.lastStatus === "staged_warrant"
+                      ? "Warrant staged"
+                      : state.uniswap.lastStatus === "executed"
+                        ? "Executed"
+                        : state.uniswap.lastStatus === "reverted"
+                          ? "Hook reverted"
+                          : "Ready"}
+                  </Chip>
+                </div>
 
-                <Card padded className="dm-card" data-testid="market-card-uniswap">
-                  <CardHeader
-                    icon="swap"
-                    title="Uniswap v4 · DopaRiskGuardHook"
-                    subtitle="ENS-Bounded Swap Firewall"
-                    action={
-                      <Chip tone={state.uniswap.lastStatus === "reverted" ? "waiting" : "done"}>
-                        {state.uniswap.lastStatus === "staged_warrant"
-                          ? "Warrant staged"
-                          : state.uniswap.lastStatus === "executed"
-                            ? "Executed"
-                            : state.uniswap.lastStatus === "reverted"
-                              ? "Hook reverted"
-                              : "Ready"}
-                      </Chip>
-                    }
-                  />
-                  <div className="dm-card__body">
-                    <div className="dm-form-grid">
-                      <div className="dm-field">
-                        <span className="dm-field__label">Pair</span>
-                        <Select
-                          aria-label="Swap pair"
-                          value={swapPair}
-                          onValueChange={setSwapPair}
-                          options={[
-                            { value: "ETH/USDC", label: "ETH/USDC" },
-                            { value: "BTC/USDC", label: "BTC/USDC" },
-                            { value: "ARB/USDC", label: "ARB/USDC" },
-                          ]}
-                        />
-                      </div>
-                      <div className="dm-field">
-                        <span className="dm-field__label">Notional (USD)</span>
-                        <Input
-                          aria-label="Notional USD"
-                          value={swapNotional}
-                          onChange={(e) => setSwapNotional(e.target.value)}
-                          data-testid="uniswap-notional-input"
-                        />
-                      </div>
-                      <div className="dm-field">
-                        <span className="dm-field__label">Slippage (bps)</span>
-                        <Input
-                          aria-label="Slippage bps"
-                          value={swapSlippage}
-                          onChange={(e) => setSwapSlippage(e.target.value)}
-                          data-testid="uniswap-slippage-input"
-                        />
-                      </div>
-                      <div className="dm-field">
-                        <CheckboxPill
-                          id="dopa-stop-loss-bound"
-                          checked={swapStopLoss}
-                          onCheckedChange={setSwapStopLoss}
-                        >
-                          Stop-Loss Bound
-                        </CheckboxPill>
-                      </div>
-                    </div>
-                    {swapNotice && (
-                      <div data-testid="uniswap-swap-alert">
-                        <Alert tone={swapNotice.tone}>{swapNotice.text}</Alert>
-                      </div>
-                    )}
-                    <div className="dm-actions">
-                      <Button
-                        size="sm"
-                        variant="default"
-                        onClick={() =>
-                          setSwapNotice({
-                            tone: "neutral",
-                            text: `${swapPolicy.ensName}: auto-approve <= $${swapPolicy.autoApproveUsd}, hard cap $${swapPolicy.maxNotionalUsd}, max slippage ${swapPolicy.maxSlippageBps} bps.`,
-                          })
-                        }
-                      >
-                        Quote & Check ENS
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        loading={swapMutation.isPending}
-                        data-testid="uniswap-execute-btn"
-                        onClick={() => swapMutation.mutate()}
-                      >
-                        Execute / Stage Swap
-                      </Button>
-                    </div>
-                  </div>
-                  <CardFooter>
-                    Hook enforces {swapAgentEns} slippage cap ({swapPolicy.maxSlippageBps} bps) and stop-loss proof.
-                  </CardFooter>
-                </Card>
+                <StepTrack
+                  steps={[
+                    { key: "ens", icon: "key", label: "ENS Policy", state: "done" },
+                    { key: "hook", icon: "shield", label: "beforeSwap Check", state: "done" },
+                    {
+                      key: "exec",
+                      icon: "swap",
+                      label: state.uniswap.lastStatus === "staged_warrant" ? "Hold Warrant" : "Auto Execute",
+                      state: state.uniswap.lastStatus === "staged_warrant" ? "now" : "done",
+                    },
+                    { key: "hcs", icon: "check", label: "ML-DSA-65 + HCS", state: "done" },
+                  ]}
+                />
 
-                <Card padded className="dm-card" data-testid="market-card-ens">
-                  <CardHeader
-                    icon="key"
-                    title="ENS v2 · ERC-8004 Policy"
-                    subtitle="Agent Identity & Text Records"
-                    action={<Chip tone="neutral">{activePolicy.ensName}</Chip>}
-                  />
-                  <div className="dm-card__body">
-                    <div className="dm-agent-pills">
-                      {AGENT_ENS_LIST.map((ens) => {
-                        const pol = state.ensPolicies[ens];
-                        const agent = agentByHandle.get(pol.handle);
-                        return (
-                          <button
-                            key={ens}
-                            type="button"
-                            className="dm-agent-pill"
-                            data-active={selectedEns === ens ? "true" : undefined}
-                            data-testid={`ens-select-${pol.handle}`}
-                            onClick={() => setSelectedEns(ens)}
-                          >
-                            {agent && <AgentAvatar agentId={agent.id} name={agent.name} size="xs" />}
-                            <span>{ens}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <pre className="dm-mono-box" data-testid="ens-records-preview">
-                      {[
-                        `Agent ID: ${activePolicy.agentId}`,
-                        `com.dopa.policy.autoApproveUsd = ${activePolicy.autoApproveUsd}`,
-                        `com.dopa.policy.maxNotionalUsd = ${activePolicy.maxNotionalUsd}`,
-                        `com.dopa.policy.maxSlippageBps = ${activePolicy.maxSlippageBps}`,
-                        `com.dopa.policy.maxDailyDrawdownPct = ${activePolicy.maxDailyDrawdownPct}%`,
-                      ].join("\n")}
-                    </pre>
-                    <div className="dm-form-grid">
-                      <div className="dm-field">
-                        <span className="dm-field__label">Auto-Approve Cap ($)</span>
-                        <Input
-                          aria-label="Auto-approve cap"
-                          value={autoApproveInput}
-                          onChange={(e) => setAutoApproveInput(e.target.value)}
-                          data-testid="ens-auto-approve-input"
-                        />
-                      </div>
-                      <div className="dm-field">
-                        <span className="dm-field__label">Max Slippage (bps)</span>
-                        <Input
-                          aria-label="Max slippage bps"
-                          value={maxSlippageInput}
-                          onChange={(e) => setMaxSlippageInput(e.target.value)}
-                          data-testid="ens-max-slippage-input"
-                        />
-                      </div>
-                    </div>
-                    {ensNotice && <Alert tone="neutral">{ensNotice}</Alert>}
-                    <div className="dm-actions">
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        loading={ensMutation.isPending}
-                        data-testid="ens-save-btn"
-                        onClick={() => ensMutation.mutate()}
-                      >
-                        Save ENS Policy
-                      </Button>
-                    </div>
-                  </div>
-                  <CardFooter>Every policy change is signed under ML-DSA-65 before hook lookup.</CardFooter>
-                </Card>
-
-                <Card padded className="dm-card" data-testid="market-card-hedera">
-                  <CardHeader
-                    icon="coin"
-                    title="Hedera · HTS & HCS"
-                    subtitle="Self-Sustaining Agent Treasury"
-                    action={<Chip tone="done">Self-Sustaining</Chip>}
-                  />
-                  <div className="dm-card__body">
-                    <div className="dm-kpis">
-                      <div className="dm-kpi">
-                        <span className="dm-kpi__label">Earned Fees</span>
-                        <span className="dm-kpi__value" data-testid="hedera-earned-fees">
-                          ${state.hedera.earnedFeesUsd.toFixed(2)}
-                        </span>
-                      </div>
-                      <div className="dm-kpi">
-                        <span className="dm-kpi__label">Compute Spend</span>
-                        <span className="dm-kpi__value">${state.hedera.computeSpendUsd.toFixed(2)}</span>
-                      </div>
-                      <div className="dm-kpi">
-                        <span className="dm-kpi__label">Net Margin</span>
-                        <span className="dm-kpi__value dm-kpi__value--ok">+${state.hedera.netMarginUsd.toFixed(2)}</span>
-                      </div>
-                      <div className="dm-kpi">
-                        <span className="dm-kpi__label">Runway</span>
-                        <span className="dm-kpi__value">{state.hedera.runwayHours}h</span>
-                      </div>
-                    </div>
-                    <Meter
-                      value={state.hedera.computeSpendUsd}
-                      max={Math.max(100, state.hedera.earnedFeesUsd)}
-                      label="Compute spend against earned fees"
-                      marks={[80]}
+                <div className="dm-controls-row">
+                  <div className="dm-field">
+                    <span className="dm-field__label">Pair</span>
+                    <Select
+                      aria-label="Swap pair"
+                      value={swapPair}
+                      onValueChange={setSwapPair}
+                      options={[
+                        { value: "ETH/USDC", label: "ETH/USDC" },
+                        { value: "BTC/USDC", label: "BTC/USDC" },
+                        { value: "ARB/USDC", label: "ARB/USDC" },
+                      ]}
                     />
-                    <div className="dm-feed" data-testid="hedera-hcs-feed">
-                      {state.hedera.feed.slice(0, 4).map((item) => (
-                        <div key={item.seq} className="dm-feed__row">
-                          <span className="dm-feed__event">
-                            HCS #{item.seq} · {item.event}
-                          </span>
-                          <span className="dm-feed__hash">{item.hash}</span>
-                        </div>
-                      ))}
-                    </div>
-                    {hederaNotice && <Alert tone="neutral">{hederaNotice}</Alert>}
-                    <div className="dm-actions">
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        loading={hederaMutation.isPending}
-                        data-testid="hedera-add-fee-btn"
-                        onClick={() =>
-                          hederaMutation.mutate({
-                            kind: "fee",
-                            amountUsd: 45,
-                            memo: "LP Counterparty Fee",
-                          })
-                        }
-                      >
-                        + $45 Counterparty Fee
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="default"
-                        loading={hederaMutation.isPending}
-                        data-testid="hedera-pay-compute-btn"
-                        onClick={() =>
-                          hederaMutation.mutate({
-                            kind: "compute",
-                            amountUsd: 6,
-                            memo: "Agent Compute Lease",
-                          })
-                        }
-                      >
-                        Pay $6 Compute
-                      </Button>
-                    </div>
                   </div>
-                  <CardFooter>
-                    HTS <code>{state.hedera.htsTokenId}</code> · HCS <code>{state.hedera.hcsTopicId}</code>
-                  </CardFooter>
-                </Card>
-              </div>
-            </div>
-          </TabPanel>
+                  <div className="dm-field">
+                    <span className="dm-field__label">Notional (USD)</span>
+                    <Input
+                      aria-label="Notional USD"
+                      value={swapNotional}
+                      onChange={(e) => setSwapNotional(e.target.value)}
+                      data-testid="uniswap-notional-input"
+                    />
+                  </div>
+                  <div className="dm-field">
+                    <span className="dm-field__label">Slippage (bps)</span>
+                    <Input
+                      aria-label="Slippage bps"
+                      value={swapSlippage}
+                      onChange={(e) => setSwapSlippage(e.target.value)}
+                      data-testid="uniswap-slippage-input"
+                    />
+                  </div>
+                  <CheckboxPill id="dopa-stop-loss-bound" checked={swapStopLoss} onCheckedChange={setSwapStopLoss}>
+                    Stop-Loss Bound
+                  </CheckboxPill>
+                </div>
 
-          <TabPanel value="x402">
-            <Card padded className="dm-card">
-              <CardHeader
-                icon="bolt"
-                title="Tachi BTC HTTP x402 Protocol Trace"
-                subtitle="402 Challenge -> Micro-settlement (BTC SatVM) -> Unlocked Orderflow Feed"
-                action={<Chip tone="done">{state.x402.totalSatsPaid} sats settled</Chip>}
-              />
-              <StepTrack
-                steps={[
-                  { key: "probe", icon: "search", label: "Request Signal", state: "done" },
-                  {
-                    key: "challenge",
-                    icon: "alert",
-                    label: "Receive 402 Invoice",
-                    state: x402Probe?.httpStatus === 402 ? "now" : "done",
-                  },
-                  {
-                    key: "settle",
-                    icon: "coin",
-                    label: "Pay 250 sats (@astra)",
-                    state: state.x402.settledCount > 0 ? "done" : "now",
-                  },
-                  {
-                    key: "reveal",
-                    icon: "check",
-                    label: "HTTP 200 Telemetry",
-                    state: x402Probe?.ok ? "done" : "after",
-                  },
-                ]}
-              />
-              <pre className="dm-mono-box">
-                {JSON.stringify(
-                  x402Probe?.payload ?? {
-                    endpoint: state.x402.endpoint,
-                    lastInvoiceId: state.x402.lastInvoiceId,
-                    lastProof: state.x402.lastProof,
-                    settledBy: state.x402.lastPaidBy,
-                  },
-                  null,
-                  2,
+                {swapNotice && (
+                  <div data-testid="uniswap-swap-alert">
+                    <Alert tone={swapNotice.tone}>{swapNotice.text}</Alert>
+                  </div>
                 )}
-              </pre>
-              <div className="dm-actions">
-                <Button size="sm" variant="default" onClick={() => requestSignalMutation.mutate()}>
-                  Probe Unauthenticated (Expect 402)
-                </Button>
-                <Button size="sm" variant="primary" onClick={() => payX402Mutation.mutate()}>
-                  Settle 250 sats &amp; Fetch 200
-                </Button>
-              </div>
-            </Card>
-          </TabPanel>
 
-          <TabPanel value="uniswap">
-            <Card padded className="dm-card">
-              <CardHeader
-                icon="swap"
-                title="Uniswap v4 DopaRiskGuardHook & Staged Warrants"
-                subtitle={`Hook ${state.uniswap.hookAddress} (${state.uniswap.chain})`}
-                action={<CountChip>{state.uniswap.warrants.length} warrants</CountChip>}
-              />
-              <List>
-                {state.uniswap.swaps.map((s) => (
-                  <ListRow
-                    key={s.id}
-                    lead={<Icon name={s.status === "reverted" ? "block" : s.status === "executed" ? "check" : "waiting"} size={16} />}
-                    title={`${s.pair} · $${s.notionalUsd} (${s.slippageBps} bps) via ${s.agentEns}`}
-                    meta={`${s.reasonCode} · Receipt ${s.receiptId}`}
-                    trailing={
-                      <Chip tone={s.status === "executed" ? "done" : s.status === "staged_warrant" ? "waiting" : "neutral"}>
-                        {s.status.replace("_", " ")}
-                      </Chip>
+                <div className="dm-actions">
+                  <Button
+                    size="sm"
+                    variant="default"
+                    onClick={() =>
+                      setSwapNotice({
+                        tone: "neutral",
+                        text: `${swapPolicy.ensName}: auto-approve <= $${swapPolicy.autoApproveUsd}, hard cap $${swapPolicy.maxNotionalUsd}, max slippage ${swapPolicy.maxSlippageBps} bps.`,
+                      })
                     }
-                  />
-                ))}
-              </List>
-            </Card>
-          </TabPanel>
+                  >
+                    Quote & Check ENS
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={swapMutation.isPending}
+                    data-testid="uniswap-execute-btn"
+                    onClick={() => swapMutation.mutate()}
+                  >
+                    Execute / Stage Swap
+                  </Button>
+                </div>
 
-          <TabPanel value="ens">
-            <Card padded className="dm-card">
-              <CardHeader
-                icon="key"
-                title="ENS v2 ERC-8004 Agent Registry"
-                subtitle="Autonomous notional and slippage boundaries resolve per agent .eth identity."
-              />
-              <List>
-                {AGENT_ENS_LIST.map((ens) => {
-                  const p = state.ensPolicies[ens];
-                  return (
-                    <ListRow
-                      key={ens}
-                      lead={<Icon name="shield" size={16} />}
-                      title={`${p.ensName} — ${p.role}`}
-                      meta={`auto <= $${p.autoApproveUsd} · max <= $${p.maxNotionalUsd} · slippage <= ${p.maxSlippageBps} bps · drawdown <= ${p.maxDailyDrawdownPct}%`}
-                      trailing={<CountChip>{p.agentId.slice(0, 18)}</CountChip>}
-                      onClick={() => {
-                        setSelectedEns(ens);
-                        setSwapAgentEns(ens);
-                      }}
+                {latestWarrant && (
+                  <ApprovalCard
+                    status="waiting"
+                    avatar={liaAgent ? <AgentAvatar agentId={liaAgent.id} name={liaAgent.name} size="sm" /> : undefined}
+                    who={
+                      <>
+                        <b>Lia</b> requests human sign-off
+                      </>
+                    }
+                    statusLabel="Waiting approval"
+                    title={`${latestWarrant.pair} $${latestWarrant.notionalUsd} swap (${latestWarrant.slippageBps} bps)`}
+                    detail={`Agent ${latestWarrant.agentEns} · Receipt ${latestWarrant.receiptId}`}
+                    why="Exceeds autonomous ENS auto-approve cap; open Approvals for Hold 0.6s cryptographic sign-off."
+                  />
+                )}
+
+                <CardFooter>
+                  Hook <code>{state.uniswap.hookAddress}</code> ({state.uniswap.chain})
+                </CardFooter>
+              </>
+            )}
+
+            {activeTrack === "x402" && (
+              <>
+                <div className="dm-hero">
+                  <div className="dm-hero__lead">
+                    {astraAgent && <AgentAvatar agentId={astraAgent.id} name={astraAgent.name} size="md" />}
+                    <div className="dm-hero__copy">
+                      <h2 className="dm-hero__title">Tachi BTC · HTTP x402 Orderflow Gate</h2>
+                      <p className="dm-hero__sub">
+                        Requests paid telemetry without credentials for an HTTP 402 challenge, then settles 250 sats via @astra.
+                      </p>
+                    </div>
+                  </div>
+                  <Chip icon="bolt" tone="done">
+                    {state.x402.settledCount} settled
+                  </Chip>
+                </div>
+
+                <StepTrack
+                  steps={[
+                    { key: "req", icon: "search", label: "GET /signal", state: "done" },
+                    {
+                      key: "402",
+                      icon: "alert",
+                      label: "HTTP 402 Invoice",
+                      state: x402Probe?.httpStatus === 402 ? "now" : "done",
+                    },
+                    {
+                      key: "pay",
+                      icon: "coin",
+                      label: "Settle 250 sats",
+                      state: state.x402.settledCount > 0 ? "done" : "now",
+                    },
+                    { key: "ok", icon: "check", label: "HTTP 200 Reveal", state: x402Probe?.ok ? "done" : "after" },
+                  ]}
+                />
+
+                <FactStrip
+                  facts={[
+                    { key: "ep", icon: "link", label: "Endpoint", value: state.x402.endpoint },
+                    { key: "px", icon: "coin", label: "Price", value: `${state.x402.priceSats} sats (${state.x402.asset})` },
+                    { key: "inv", icon: "document", label: "Latest Invoice", value: state.x402.lastInvoiceId },
+                    { key: "tot", icon: "check", label: "Total Paid", value: `${state.x402.totalSatsPaid} sats`, tone: "done" },
+                  ]}
+                />
+
+                {x402Probe && (
+                  <Alert tone="neutral">{x402Probe.summary}</Alert>
+                )}
+
+                <pre className="dm-mono-box">
+                  {JSON.stringify(
+                    x402Probe?.payload ?? {
+                      endpoint: state.x402.endpoint,
+                      lastInvoiceId: state.x402.lastInvoiceId,
+                      settledBy: state.x402.lastPaidBy,
+                      proofToken: state.x402.lastProof,
+                    },
+                    null,
+                    2,
+                  )}
+                </pre>
+
+                <div className="dm-actions">
+                  <Button
+                    size="sm"
+                    variant="default"
+                    loading={requestSignalMutation.isPending}
+                    data-testid="x402-request-btn"
+                    onClick={() => requestSignalMutation.mutate()}
+                  >
+                    Request Signal (HTTP 402)
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={payX402Mutation.isPending}
+                    data-testid="x402-pay-btn"
+                    onClick={() => payX402Mutation.mutate()}
+                  >
+                    Pay 250 sats via @astra
+                  </Button>
+                </div>
+
+                <CardFooter>Every settled invoice anchors an ML-DSA-65 receipt into Hedera HCS.</CardFooter>
+              </>
+            )}
+
+            {activeTrack === "ens" && (
+              <>
+                <div className="dm-hero">
+                  <div className="dm-hero__lead">
+                    {theoAgent && <AgentAvatar agentId={theoAgent.id} name={theoAgent.name} size="md" />}
+                    <div className="dm-hero__copy">
+                      <h2 className="dm-hero__title">ENS v2 · ERC-8004 Agent Policy Registry</h2>
+                      <p className="dm-hero__sub">
+                        Risk caps resolve directly from ENS agent subnames and bind every autonomous swap.
+                      </p>
+                    </div>
+                  </div>
+                  <Chip icon="key" tone="neutral">
+                    {activePolicy.ensName}
+                  </Chip>
+                </div>
+
+                <div className="dm-ens-grid">
+                  {AGENT_ENS_LIST.map((ens) => {
+                    const pol = state.ensPolicies[ens];
+                    const ag = agentByHandle.get(pol.handle);
+                    return (
+                      <OptionCard
+                        key={ens}
+                        pressed={selectedEns === ens}
+                        onClick={() => {
+                          setSelectedEns(ens);
+                          setSwapAgentEns(ens);
+                        }}
+                        className="dm-ens-option"
+                      >
+                        <span className="dm-ens-option__head">
+                          {ag && <AgentAvatar agentId={ag.id} name={ag.name} size="xs" />}
+                          <span>{ens}</span>
+                        </span>
+                        <span className="dm-ens-option__sub">{pol.role}</span>
+                      </OptionCard>
+                    );
+                  })}
+                </div>
+
+                <pre className="dm-mono-box" data-testid="ens-records-preview">
+                  {[
+                    `Agent ID: ${activePolicy.agentId}`,
+                    `com.dopa.policy.autoApproveUsd = ${activePolicy.autoApproveUsd}`,
+                    `com.dopa.policy.maxNotionalUsd = ${activePolicy.maxNotionalUsd}`,
+                    `com.dopa.policy.maxSlippageBps = ${activePolicy.maxSlippageBps}`,
+                    `com.dopa.policy.maxDailyDrawdownPct = ${activePolicy.maxDailyDrawdownPct}%`,
+                  ].join("\n")}
+                </pre>
+
+                <div className="dm-form-two">
+                  <div className="dm-field">
+                    <span className="dm-field__label">Auto-Approve Cap ($)</span>
+                    <Input
+                      aria-label="Auto-approve cap"
+                      value={autoApproveInput}
+                      onChange={(e) => setAutoApproveInput(e.target.value)}
+                      data-testid="ens-auto-approve-input"
                     />
-                  );
-                })}
-              </List>
-            </Card>
-          </TabPanel>
+                  </div>
+                  <div className="dm-field">
+                    <span className="dm-field__label">Hard Max Notional ($)</span>
+                    <Input
+                      aria-label="Max notional USD"
+                      value={maxNotionalInput}
+                      onChange={(e) => setMaxNotionalInput(e.target.value)}
+                    />
+                  </div>
+                  <div className="dm-field">
+                    <span className="dm-field__label">Max Slippage (bps)</span>
+                    <Input
+                      aria-label="Max slippage bps"
+                      value={maxSlippageInput}
+                      onChange={(e) => setMaxSlippageInput(e.target.value)}
+                      data-testid="ens-max-slippage-input"
+                    />
+                  </div>
+                  <div className="dm-field">
+                    <span className="dm-field__label">Max Daily Drawdown (%)</span>
+                    <Input
+                      aria-label="Max daily drawdown pct"
+                      value={maxDrawdownInput}
+                      onChange={(e) => setMaxDrawdownInput(e.target.value)}
+                    />
+                  </div>
+                </div>
 
-          <TabPanel value="hedera">
-            <Card padded className="dm-card">
-              <CardHeader
-                icon="check"
-                title="ML-DSA-65 + Hedera HCS Anchored Audit Chain"
-                subtitle={`HTS ${state.hedera.htsTokenId} · HCS Topic ${state.hedera.hcsTopicId}`}
-                action={<Chip tone="done">{verification.verifiedReceipts} verified receipts</Chip>}
-              />
-              <List>
-                {receipts.slice(0, 10).map((r) => (
-                  <ListRow
-                    key={r.receiptId}
-                    lead={<Icon name="check" size={16} />}
-                    title={r.summary}
-                    meta={`${r.actionType} · ${r.actorName} · #${r.seq} (${r.receiptHash.slice(0, 14)}...)`}
-                    trailing={<CountChip>{r.epicRef}</CountChip>}
-                  />
-                ))}
-              </List>
-            </Card>
-          </TabPanel>
-        </Tabs>
-      </PageHeader>
+                {ensNotice && <Alert tone="neutral">{ensNotice}</Alert>}
+
+                <div className="dm-actions">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={ensMutation.isPending}
+                    data-testid="ens-save-btn"
+                    onClick={() => ensMutation.mutate()}
+                  >
+                    Save ENS Policy
+                  </Button>
+                </div>
+
+                <CardFooter>Updates take effect immediately for all future Uniswap v4 hook checks.</CardFooter>
+              </>
+            )}
+
+            {activeTrack === "hedera" && (
+              <>
+                <div className="dm-hero">
+                  <div className="dm-hero__lead">
+                    {liaAgent && <AgentAvatar agentId={liaAgent.id} name={liaAgent.name} size="md" />}
+                    <div className="dm-hero__copy">
+                      <h2 className="dm-hero__title">Hedera · HTS & HCS Self-Sustaining Treasury</h2>
+                      <p className="dm-hero__sub">
+                        Agents fund their own compute leases from earned counterparty swap and routing fees.
+                      </p>
+                    </div>
+                  </div>
+                  <Chip icon="coin" tone="done">
+                    Self-Sustaining
+                  </Chip>
+                </div>
+
+                <FactStrip
+                  facts={[
+                    {
+                      key: "fees",
+                      icon: "coin",
+                      label: "Earned Fees",
+                      value: `$${state.hedera.earnedFeesUsd.toFixed(2)}`,
+                    },
+                    {
+                      key: "compute",
+                      icon: "computerMac",
+                      label: "Compute Spend",
+                      value: `$${state.hedera.computeSpendUsd.toFixed(2)}`,
+                    },
+                    {
+                      key: "margin",
+                      icon: "chart",
+                      label: "Net Margin",
+                      value: `+$${state.hedera.netMarginUsd.toFixed(2)}`,
+                      tone: "done",
+                    },
+                    {
+                      key: "runway",
+                      icon: "clock",
+                      label: "Runway",
+                      value: `${state.hedera.runwayHours}h`,
+                      tone: "done",
+                    },
+                  ]}
+                />
+
+                <Meter
+                  value={state.hedera.computeSpendUsd}
+                  max={Math.max(100, state.hedera.earnedFeesUsd)}
+                  label="Compute spend against earned fees"
+                  marks={[80]}
+                />
+
+                <List data-testid="hedera-hcs-feed">
+                  {state.hedera.feed.slice(0, 5).map((item) => (
+                    <ListRow
+                      key={item.seq}
+                      lead={<Icon name="check" size={16} />}
+                      title={`HCS #${item.seq} · ${item.event}`}
+                      meta={`Topic ${item.topicId} · Hash ${item.hash}`}
+                      trailing={<CountChip>{item.kind}</CountChip>}
+                    />
+                  ))}
+                </List>
+
+                {hederaNotice && <Alert tone="neutral">{hederaNotice}</Alert>}
+
+                <div className="dm-actions">
+                  <Button
+                    size="sm"
+                    variant="default"
+                    loading={hederaMutation.isPending}
+                    data-testid="hedera-pay-compute-btn"
+                    onClick={() =>
+                      hederaMutation.mutate({
+                        kind: "compute",
+                        amountUsd: 6,
+                        memo: "Agent Compute Lease",
+                      })
+                    }
+                  >
+                    Pay $6 Compute
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={hederaMutation.isPending}
+                    data-testid="hedera-add-fee-btn"
+                    onClick={() =>
+                      hederaMutation.mutate({
+                        kind: "fee",
+                        amountUsd: 45,
+                        memo: "LP Counterparty Fee",
+                      })
+                    }
+                  >
+                    + $45 Counterparty Fee
+                  </Button>
+                </div>
+
+                <CardFooter>
+                  HTS <code>{state.hedera.htsTokenId}</code> · HCS <code>{state.hedera.hcsTopicId}</code>
+                </CardFooter>
+              </>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      <section className="dm-section" aria-label="Verified ledger receipts">
+        <GroupHeading title="Verified ledger receipts" count={verification.verifiedReceipts} />
+        <List>
+          {receipts.slice(0, 5).map((r) => (
+            <ListRow
+              key={r.receiptId}
+              lead={<Icon name="check" size={16} />}
+              title={r.summary}
+              meta={`${r.actionType} · ${r.actorName} · #${r.seq} (${r.receiptHash.slice(0, 14)})`}
+              trailing={<CountChip>{r.epicRef}</CountChip>}
+            />
+          ))}
+        </List>
+      </section>
     </div>
   );
 }
