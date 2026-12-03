@@ -615,7 +615,7 @@ export function AuthPage({
                   <div className="auth__personas-head">
                     <div className="auth__personas-title">
                       <Icon name="shield" size={16} />
-                      <span>Ergo Workspace · 1-Click Demo Sign-In</span>
+                      <span>Dopa Workspace · 1-Click Demo Sign-In</span>
                     </div>
                     <a className="auth__personas-link" href="/updates">
                       Updates v0.4.0

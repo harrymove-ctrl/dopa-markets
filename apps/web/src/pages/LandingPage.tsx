@@ -341,7 +341,7 @@ export function LandingPage() {
 
       <footer className="lp__footer">
         <div className="lp__footer-inner">
-          <span>Dopa Markets · Built on the Ergo @agenteschat/ui &amp; ML-DSA-65 architecture</span>
+          <span>Dopa Markets · Built for ETHGlobal Agentic Markets with ML-DSA-65 signed provenance</span>
           <div className="lp__footer-links">
             <Link to="/onboarding">Create Workspace</Link>
             <Link to="/login">Sign in</Link>

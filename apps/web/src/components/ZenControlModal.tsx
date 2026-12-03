@@ -728,7 +728,7 @@ export function ZenControlModal({
                   </div>
                   <p className="zen-card__proposal">
                     Switch accounts in one click to verify that private{" "}
-                    <code>#exec-security</code> is visible only to <strong>Harry Phan</strong>,{" "}
+                    <code>#treasury-keys-vault</code> is visible only to <strong>Harry Phan</strong>,{" "}
                     <strong>Henry Nguyen</strong>, and <strong>Daniel Lam</strong>, while hidden
                     from <strong>Tyr</strong> and <strong>External Client</strong>.
                   </p>
@@ -764,7 +764,7 @@ export function ZenControlModal({
                   <div className="zen-card__head">
                     <div>
                       <div className="zen-card__title">
-                        Export Workspace Backup (<code>.ergo-bundle</code>)
+                        Export Workspace Backup (<code>.dopa-bundle</code>)
                       </div>
                       <div style={{ fontSize: 12, color: "var(--ac-ink-muted)", marginTop: 2 }}>
                         Exports personas, <code>SKILL.md</code> files, and signed provenance with
@@ -778,7 +778,7 @@ export function ZenControlModal({
                       loading={exportMutation.isPending}
                       onClick={() => exportMutation.mutate()}
                     >
-                      Preview .ergo-bundle
+                      Preview .dopa-bundle
                     </Button>
                   </div>
 

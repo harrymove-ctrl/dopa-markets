@@ -167,7 +167,7 @@ const RELEASES: ReleaseEntry[] = [
   {
     version: "0.1.0",
     date: "November 12, 2026",
-    title: "First Ergo plan, 9 safety rules, and everyday guides",
+    title: "First Dopa plan, 9 safety rules, and everyday guides",
     epics: ["Product Plan", "Safety Rules"],
     groups: [
       {
@@ -226,7 +226,7 @@ const PRD_NOTES: PrdNoteRow[] = [
     status: "Live",
     title: "One-Click Export and Paired Mac Studio Compute",
     summary:
-      "Download your agents, SKILL.md guides, and history anytime with zero passwords included, or connect ergo-byoc-mac-studio-01 with zero open firewall ports.",
+      "Download your agents, SKILL.md guides, and history anytime with zero passwords included, or connect dopa-byoc-mac-studio-01 with zero open firewall ports.",
   },
   {
     id: "Speed & Rules",
@@ -399,7 +399,7 @@ export function UpdatesPage() {
   const [openingTarget, setOpeningTarget] = useState<string | null>(null);
 
   useEffect(() => {
-    document.title = "Updates · Ergo (ZEN)";
+    document.title = "Updates · Dopa Markets";
     let cancelled = false;
     void fetch("/api/app/me", { credentials: "include" })
       .then(async (res) => {
@@ -467,11 +467,11 @@ export function UpdatesPage() {
               void openTarget("workspace");
             }}
           >
-            <span>ergo</span>
-            <span className="up-brand-sub">zen</span>
+            <span>dopa</span>
+            <span className="up-brand-sub">markets</span>
           </a>
 
-          <nav className="up-nav-links" aria-label="Ergo Updates navigation">
+          <nav className="up-nav-links" aria-label="Dopa Updates navigation">
             <button type="button" className="up-nav-link" onClick={() => void openTarget("workspace")}>
               Workspace
             </button>
@@ -592,7 +592,7 @@ export function UpdatesPage() {
           <section className="up-sheet" id="prd-coverage" aria-labelledby="up-prd-heading">
             <div className="up-sheet-head">
               <h2 className="up-sheet-label" id="up-prd-heading">
-                How Ergo Works Across Your Team
+                How Dopa Works Across Your Team
               </h2>
               <p className="up-sheet-caption">Plain guide to every core feature</p>
             </div>
@@ -617,8 +617,8 @@ export function UpdatesPage() {
         <footer className="up-footer">
           <div>
             <a href="#top" className="up-brand">
-              <span>ergo</span>
-              <span className="up-brand-sub">zen</span>
+              <span>dopa</span>
+              <span className="up-brand-sub">markets</span>
             </a>
             <p className="up-footer-desc">
               AI teammates that work on any model and any computer, while pausing for human approval and logging every
@@ -648,7 +648,7 @@ export function UpdatesPage() {
             <h4>Product Guide</h4>
             <div className="up-footer-links">
               <a href="#up-releases-heading" className="up-footer-link">
-                Releases (v0.1 to v0.3)
+                Releases (v0.1 to v0.4)
               </a>
               <a href="#prd-coverage" className="up-footer-link">
                 Core Feature Guide
@@ -663,7 +663,7 @@ export function UpdatesPage() {
             <h4>Workspace</h4>
             <div className="up-footer-links">
               <span className="up-footer-link" style={{ cursor: "default" }}>
-                Team: CommandOSS
+                Track: ETHGlobal Agentic Markets
               </span>
               <span className="up-footer-link" style={{ cursor: "default" }}>
                 Local Control Plane
@@ -680,8 +680,8 @@ export function UpdatesPage() {
         </footer>
 
         <div className="up-footer-bottom">
-          <span>Ergo · CommandOSS Workspace</span>
-          <span>Updated November 15, 2026 · v0.3.0</span>
+          <span>Dopa Markets · ETHGlobal Agentic Markets</span>
+          <span>Updated December 3, 2026 · v0.4.0</span>
         </div>
       </div>
     </div>
