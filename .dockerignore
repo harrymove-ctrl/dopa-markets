@@ -1,0 +1,15 @@
+.git
+node_modules
+apps/web/node_modules
+apps/web/dist
+target
+.cargo-target
+.data
+.cache
+.agents
+experiments
+projects
+lab-reference/references
+tests
+*.log
+.DS_Store

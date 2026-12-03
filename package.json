@@ -1,0 +1,17 @@
+{
+  "name": "dopa-markets",
+  "private": true,
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:web": "bun --cwd apps/web dev",
+    "build:web": "bun --cwd apps/web build",
+    "typecheck:web": "bun --cwd apps/web typecheck",
+    "dev:api": "CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$([ -d /Volumes/Dev ] && echo /Volumes/Dev/.cargo-target || echo target)} cargo run -p dopa-api",
+    "test:rust": "RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-$(rustup toolchain list 2>/dev/null | grep -q '^1.99' && echo 1.99.1 || echo stable)} CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$([ -d /Volumes/Dev ] && echo /Volumes/Dev/.cargo-target || echo target)} cargo test --workspace",
+    "clippy:rust": "RUSTUP_TOOLCHAIN=${RUSTUP_TOOLCHAIN:-$(rustup toolchain list 2>/dev/null | grep -q '^1.99' && echo 1.99.1 || echo stable)} CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$([ -d /Volumes/Dev ] && echo /Volumes/Dev/.cargo-target || echo target)} cargo clippy --workspace --all-targets -- -D warnings",
+    "test:browser": "node tests/browser-qa.mjs",
+    "build:all": "bun run build:web && CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$([ -d /Volumes/Dev ] && echo /Volumes/Dev/.cargo-target || echo target)} cargo build -p dopa-api"
+  }
+}
