@@ -1,14 +1,13 @@
-import { type BlobStore, createPostgresBlobStore, type KeyWrapper } from "@agenteschat/adapters";
+import { type BlobStore, type KeyWrapper } from "@agenteschat/adapters";
 import { and, type Database, eq, schema } from "@agenteschat/db";
 import {
-  createArtifact,
-  createBlobStoreResolver,
   createCalendarEvent,
   mailDetail,
   notify,
   notifyApproval,
 } from "@agenteschat/engine";
 import { hashCanonical } from "./crypto";
+import { ensureEthGlobalDriveArtifacts } from "./ethglobal-channels";
 
 export interface ShowcaseSeedOptions {
   keyWrapper: KeyWrapper;
@@ -962,119 +961,8 @@ export async function ensureZenShowcaseSeeded(
     }
   }
 
-  // 8. Seed Drive Files (`artifacts` + blob bytes so every Drive row previews & downloads cleanly)
-  const existingArtifacts = await db
-    .select({ id: schema.artifacts.id })
-    .from(schema.artifacts)
-    .where(eq(schema.artifacts.orgId, orgId))
-    .limit(1);
-
-  if (!existingArtifacts[0]) {
-    const platform = options.platformBlobs ?? createPostgresBlobStore(db);
-    const blobs = createBlobStoreResolver({
-      db,
-      keyWrappers: [options.keyWrapper],
-      platform,
-    });
-    const artifactDeps = { db, blobs };
-
-    await createArtifact(artifactDeps, { type: "person", userId: harryId }, orgId, {
-      title: "v2.4.0 Customer Release Notes & Sign-In Checklist",
-      channelId: releaseChanId,
-      content: {
-        kind: "document",
-        markdown: [
-          "# CommandOSS Release v2.4.0",
-          "",
-          "## What shipped",
-          "1. **Custom-Domain Google Invite Sign-In (`PR #421`)**: Verified company email domains now pass `/api/auth/google-invite` cleanly without `HTTP 422`.",
-          "2. **18-Viewport Browser Verification**: `@theo` checked macOS Chrome, macOS Safari, iPhone 15 Pro, and iPhone 16 viewports.",
-          "3. **Signed Action History**: Every deploy and approval writes a tamper-checked ML-DSA-65 record in **Safety & Export**.",
-        ].join("\n"),
-      },
-    });
-
-    await createArtifact(artifactDeps, { type: "person", userId: henryId }, orgId, {
-      title: "PR #421 Diff: Custom-Domain Google Invite Verification",
-      channelId: releaseChanId,
-      content: {
-        kind: "diff",
-        files: [
-          {
-            path: "packages/auth/google-invite.ts",
-            patch: [
-              "@@ -42,7 +42,9 @@ export async function verifyGoogleInviteDomain(invite, profile) {",
-              "-  if (profile.hd !== invite.orgPrimaryDomain) {",
-              "-    throw new AuthError(422, 'domain_mismatch');",
-              "+  const allowedDomains = new Set([invite.orgPrimaryDomain, ...invite.verifiedCustomDomains]);",
-              "+  if (!allowedDomains.has(profile.hd)) {",
-              "+    throw new AuthError(422, 'domain_mismatch');",
-              "   }",
-              "   return acceptWorkspaceInvite(invite.id, profile.email);",
-            ].join("\n"),
-          },
-        ],
-      },
-    });
-
-    await createArtifact(artifactDeps, { type: "person", userId: tyrId }, orgId, {
-      title: "November 2026 Cloud & SaaS Renewal Tracker",
-      channelId: opsChanId,
-      content: {
-        kind: "table",
-        columns: ["Vendor", "Owner", "Active Seats", "Monthly Spend", "Status"],
-        rows: [
-          ["Datapipe Analytics", "Tyr", "Workspace", "$4,200", "Approved · Matches cap"],
-          ["Figma Organization", "Tyr", "12 seats", "$540", "Pending Gmail draft approval"],
-          ["Linear Business", "Harry Phan", "12 seats", "$192", "Verified · No increase"],
-          ["Cloudflare Zero Trust", "Nikola Le", "12 seats", "$0 (Free tier)", "Active · 0 open ports"],
-        ],
-      },
-    });
-
-    await createArtifact(artifactDeps, { type: "person", userId: nikolaId }, orgId, {
-      title: "Mac Studio Zero-Port Runner Setup Guide",
-      channelId: archChanId,
-      content: {
-        kind: "document",
-        markdown: [
-          "# Pairing `ergo-byoc-mac-studio-01`",
-          "",
-          "1. Outbound-only post-quantum mTLS tunnel with **0 open inbound firewall ports**.",
-          "2. Scoped workspace folder `/Volumes/Dev/ergo-byoc-runner` granted only to `@ada` and `@theo`.",
-          "3. API keys stay sealed on the control plane and never enter exported `.ergo-bundle.json` files.",
-        ].join("\n"),
-      },
-    });
-
-    await createArtifact(artifactDeps, { type: "person", userId: tyrId }, orgId, {
-      title: "Partner Pilot Sign-In Verification Summary",
-      channelId: clientChanId,
-      content: {
-        kind: "document",
-        markdown: [
-          "# Partner Pilot Sign-In Status (`v2.4.0-rc.4`)",
-          "",
-          "All custom-domain Google invite checks passed across desktop and mobile browsers (`18/18 OK`).",
-          "Shared strictly with `#client-shared` pilot participants; internal rooms remain isolated.",
-        ].join("\n"),
-      },
-    });
-
-    await createArtifact(artifactDeps, { type: "person", userId: harryId }, orgId, {
-      title: "Private Leadership Key Rotation & Pricing Floor Brief",
-      channelId: execSecChanId,
-      content: {
-        kind: "document",
-        markdown: [
-          "# Leadership Security & Partner Floor (`#exec-security`)",
-          "",
-          "1. Enterprise partner floor remains `$2,500/mo`.",
-          "2. Sunday 02:00 ICT root key rotation runs on sealed hardware keys; scoped strictly to `#exec-security`.",
-        ].join("\n"),
-      },
-    });
-  }
+  // 8. Seed & migrate ETHGlobal Agentic Markets Drive Files (`artifacts` + blob bytes)
+  await ensureEthGlobalDriveArtifacts(db, orgId, options);
 
   // 9. Seed Team Calendar Events + 1 Agent Proposal
   const existingEvents = await db

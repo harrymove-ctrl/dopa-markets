@@ -48,6 +48,7 @@ import { DriveDetails } from "@/components/drive/DriveDetails";
 import { DriveCard, DriveRow, type ItemProps } from "@/components/drive/DriveItems";
 import { DriveTrash } from "@/components/drive/DriveTrash";
 import { DropOverlay, UploadProgress, useFileDrop } from "@/components/drive/DriveUploads";
+import { NewArtifactDialog } from "@/components/drive/NewArtifactDialog";
 import { useActorFilterOptions } from "@/components/filters";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { COMPACT_QUERY } from "@/components/NavDrawer";
@@ -87,6 +88,7 @@ export function DrivePage({ open }: { open?: { id: string; version?: number } })
 
   const [q, setQ] = useState("");
   const [trashOpen, setTrashOpen] = useState(false);
+  const [newDocOpen, setNewDocOpen] = useState(false);
   const [view, setViewState] = useState<DriveView>(() => {
     const saved = storage.get(STORAGE_KEYS.driveView);
     return isDriveView(saved) ? saved : "grid";
@@ -363,6 +365,17 @@ export function DrivePage({ open }: { open?: { id: string; version?: number } })
                 >
                   {t("artifacts.trash")}
                 </Button>
+                {uploads && (
+                  <Button
+                    size="md"
+                    variant="default"
+                    icon="plus"
+                    data-testid="drive-new-doc-btn"
+                    onClick={() => setNewDocOpen(true)}
+                  >
+                    New Doc
+                  </Button>
+                )}
                 {uploads && !(list.isSuccess && rows.length === 0 && !filtered) && (
                   <UploadButton
                     size="md"
@@ -724,6 +737,11 @@ export function DrivePage({ open }: { open?: { id: string; version?: number } })
       {uploader.queue.length > 0 && !uploadsHidden && (
         <UploadProgress queue={uploader.queue} onHide={() => setUploadsHidden(true)} />
       )}
+      <NewArtifactDialog
+        open={newDocOpen}
+        onOpenChange={setNewDocOpen}
+        onCreated={(id) => viewer.open(id)}
+      />
     </div>
   );
 }

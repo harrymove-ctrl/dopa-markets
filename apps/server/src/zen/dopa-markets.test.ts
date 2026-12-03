@@ -2,11 +2,15 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createMemoryPubSub } from "@agenteschat/adapters";
 import { and, count, eq, isNull, schema } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
-import { createLocalKeyWrapper } from "@agenteschat/engine";
+import { createLocalKeyWrapper, listArtifacts } from "@agenteschat/engine";
 import { Hono } from "hono";
 import { verifyMessage } from "viem";
 import { signOwnedAccountConsent } from "./ensv2";
-import { ensureEthGlobalDiscordChannels } from "./ethglobal-channels";
+import {
+  ETHGLOBAL_DRIVE_ARTIFACTS,
+  ensureEthGlobalDiscordChannels,
+  ensureEthGlobalDriveArtifacts,
+} from "./ethglobal-channels";
 import { zenModule } from "./module";
 import { verifyX402SignalRequest } from "./dopa-markets";
 import { verifyZenLedger } from "./ledger";
@@ -491,5 +495,46 @@ describe("Dopa ETHGlobal Agentic Markets 4-track integration", () => {
     expect(guestChanIds.has(showcaseCh.id)).toBe(true);
     expect(guestChanIds.has(vaultCh.id)).toBe(false);
     expect(guestChanIds.has(ensChannel.id)).toBe(false);
+  });
+
+  test("ETHGlobal Drive artifacts migration, idempotency, zero-ergo content, and guest isolation", async () => {
+    const driveRows = await handle.db
+      .select({
+        id: schema.artifacts.id,
+        title: schema.artifacts.title,
+        excerpt: schema.artifacts.excerpt,
+        currentVersion: schema.artifacts.currentVersion,
+      })
+      .from(schema.artifacts)
+      .where(and(eq(schema.artifacts.orgId, seededOrgId), isNull(schema.artifacts.deletedAt)));
+
+    const titles = driveRows.map((r) => r.title);
+    for (const spec of ETHGLOBAL_DRIVE_ARTIFACTS) {
+      expect(titles).toContain(spec.title);
+    }
+    for (const r of driveRows) {
+      expect(r.excerpt).not.toContain("ergo-byoc-mac-studio-01");
+      expect(r.excerpt).not.toContain(".ergo-bundle");
+      expect(r.excerpt).not.toContain("Figma Organization");
+      expect(r.excerpt).not.toContain("#client-shared");
+    }
+
+    // Running Drive artifact migration a second time must be strictly idempotent
+    await ensureEthGlobalDriveArtifacts(handle.db, seededOrgId, { keyWrapper });
+    const afterRows = await handle.db
+      .select({ id: schema.artifacts.id, title: schema.artifacts.title, currentVersion: schema.artifacts.currentVersion })
+      .from(schema.artifacts)
+      .where(and(eq(schema.artifacts.orgId, seededOrgId), isNull(schema.artifacts.deletedAt)));
+    expect(afterRows.length).toBe(driveRows.length);
+    for (const before of driveRows) {
+      const match = afterRows.find((r) => r.id === before.id);
+      expect(match?.currentVersion).toBe(before.currentVersion);
+    }
+
+    // Guest isolation: External Guest sees Judge Demo Brief, never Private Treasury Vault
+    const guestVisible = await listArtifacts(handle.db, { type: "person", userId: guestUser.id }, seededOrgId, {});
+    const guestTitles = guestVisible.map((a) => a.title);
+    expect(guestTitles).toContain("ETHGlobal Judge Demo & Live Verification Brief");
+    expect(guestTitles).not.toContain("Private Treasury Vault & Deployer Key Rotation");
   });
 });

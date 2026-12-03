@@ -741,3 +741,60 @@ html:not([data-pointer]) button.drive-where:focus-visible {
     max-width: none;
   }
 }
+
+/* ---------- Drive New Doc & Spacious Artifact Viewer ---------- */
+.artifact-sheet .artifact-viewer:not(.artifact-viewer--image) {
+  grid-template-columns: minmax(0, 1fr) 264px;
+  gap: 28px;
+  min-height: 360px;
+}
+
+.artifact-sheet .artifact-viewer__main {
+  padding-bottom: 12px;
+}
+
+.artifact-sheet .artifact-viewer__vhead {
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.artifact-sheet .artifact-viewer__vname {
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 820px) {
+  .artifact-sheet .artifact-viewer:not(.artifact-viewer--image) {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 240px;
+  }
+}
+
+.drive-new-doc__templates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.drive-new-doc__form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.drive-new-doc__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .drive-new-doc__grid {
+    grid-template-columns: 1fr;
+  }
+}

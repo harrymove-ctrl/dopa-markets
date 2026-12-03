@@ -1,4 +1,6 @@
+import { type BlobStore, createPostgresBlobStore, type KeyWrapper } from "@agenteschat/adapters";
 import { and, count, eq, inArray, isNull, ne, schema, type Database } from "@agenteschat/db";
+import { createArtifact, createBlobStoreResolver, updateArtifact } from "@agenteschat/engine";
 
 export interface EthGlobalCategorySpec {
   name: string;
@@ -503,5 +505,257 @@ export async function ensureEthGlobalDiscordChannels(db: Database, orgId: string
       .select({ id: schema.channels.id })
       .from(schema.channels)
       .where(and(eq(schema.channels.orgId, orgId), inArray(schema.channels.id, readChannelIds)));
+  }
+}
+
+export interface EthGlobalDriveArtifactSpec {
+  title: string;
+  legacyTitle?: string;
+  channelName: string;
+  preferredUserId: string;
+  content:
+    | { kind: "document"; markdown: string }
+    | { kind: "table"; columns: string[]; rows: string[][] }
+    | { kind: "diff"; files: Array<{ path: string; patch: string }> };
+}
+
+export const ETHGLOBAL_DRIVE_ARTIFACTS: readonly EthGlobalDriveArtifactSpec[] = [
+  {
+    title: "ETHGlobal Agentic Markets Submission Playbook",
+    legacyTitle: "v2.4.0 Customer Release Notes & Sign-In Checklist",
+    channelName: "ship-log",
+    preferredUserId: "user_zen_harry",
+    content: {
+      kind: "document",
+      markdown: [
+        "# Dopa Markets — ETHGlobal Agentic Markets",
+        "",
+        "## Stacked Prize Tracks ($26,750 Pool)",
+        "1. **Hedera HTS & HCS ($15,000)**: Self-sustaining agent treasury (`$312.40` earned fees, `$48.20` compute, `2400h` runway) with immutable HCS receipts.",
+        "2. **Uniswap v4 Hooks ($5,000)**: `DopaRiskGuardHook` validates ENSv2 EAC `ROLE_EXECUTE_SWAP`, `35 bps` max slippage, stop-loss proof, and `$500` auto-approve caps.",
+        "3. **ENSv2 Agent Fleet ($5,000)**: Subtree under `dopa.eth` (`ada.dopa.eth`, `theo.dopa.eth`, `lia.dopa.eth`, `astra.dopa.eth`), ENSIP-25/26/28/31 records, and 64-bit EAC bitmasks.",
+        "4. **Tachi BTC x402 ($1,750)**: Live HTTP `402` challenge -> SatVM settlement proof -> HTTP `200` `BTC/USDC` orderflow unlock.",
+      ].join("\n"),
+    },
+  },
+  {
+    title: "Uniswap v4 DopaRiskGuardHook Diff",
+    legacyTitle: "PR #421 Diff: Custom-Domain Google Invite Verification",
+    channelName: "uniswap-v4-hooks",
+    preferredUserId: "user_zen_henry",
+    content: {
+      kind: "diff",
+      files: [
+        {
+          path: "contracts/DopaRiskGuardHook.sol",
+          patch: [
+            "@@ -64,6 +64,12 @@ contract DopaRiskGuardHook {",
+            "     function beforeSwap(address agent, SwapParams calldata params, uint256 slippageBps) external {",
+            "+        require(ensRegistry.hasRole(agent, ROLE_EXECUTE_SWAP), \"ENS_EAC_ROLE_MISSING\");",
+            "+        require(slippageBps <= ensPolicy[agent].maxSlippageBps, \"SLIPPAGE_CAP_EXCEEDED\");",
+            "+        require(params.stopLossBound, \"STOP_LOSS_PROOF_REQUIRED\");",
+            "+        if (params.notionalUsd > ensPolicy[agent].autoApproveUsd) revert WarrantApprovalRequired();",
+            "         emit GuardedSwapVerified(agent, params.pair, params.notionalUsd, slippageBps);",
+            "     }",
+          ].join("\n"),
+        },
+      ],
+    },
+  },
+  {
+    title: "ETHGlobal Prize Track & Treasury Matrix",
+    legacyTitle: "November 2026 Cloud & SaaS Renewal Tracker",
+    channelName: "hedera-treasury",
+    preferredUserId: "user_zen_tyr",
+    content: {
+      kind: "table",
+      columns: ["Track", "Lead Agent", "ENSv2 Name", "Prize Pool", "Live Status"],
+      rows: [
+        ["Hedera HTS & HCS Treasury", "@lia", "lia.dopa.eth", "$15,000", "Self-Sustaining · 2400h runway"],
+        ["Uniswap v4 Risk Hook", "@ada", "ada.dopa.eth", "$5,000", "35 bps cap · Hold-to-Approve wired"],
+        ["ENSv2 Fleet & EAC", "@theo", "theo.dopa.eth", "$5,000", "Mainnet & Sepolia RPC live"],
+        ["Tachi BTC HTTP x402", "@astra", "astra.dopa.eth", "$1,750", "402 challenge -> 200 settled"],
+      ],
+    },
+  },
+  {
+    title: "Dopa Zero-Port Runner & ZRoute Setup Guide",
+    legacyTitle: "Mac Studio Zero-Port Runner Setup Guide",
+    channelName: "agent-architecture",
+    preferredUserId: "user_zen_nikola",
+    content: {
+      kind: "document",
+      markdown: [
+        "# Pairing `dopa-byoc-mac-studio-01`",
+        "",
+        "1. Outbound-only post-quantum mTLS tunnel with **0 open inbound firewall ports**.",
+        "2. Scoped workspace folder `/Volumes/Dev/dopa-byoc-runner` granted only to `@ada` and `@theo`.",
+        "3. ZRoute (`zr_live_...`) and provider API keys stay sealed on the control plane and never enter exported `.dopa-bundle.json` files.",
+        "4. Inspect live ENSv2 resolution, `DopaRiskGuardHook` simulations, and Hedera HCS receipts directly from `/markets`.",
+      ].join("\n"),
+    },
+  },
+  {
+    title: "ETHGlobal Judge Demo & Live Verification Brief",
+    legacyTitle: "Partner Pilot Sign-In Verification Summary",
+    channelName: "demo-showcase",
+    preferredUserId: "user_zen_tyr",
+    content: {
+      kind: "document",
+      markdown: [
+        "# ETHGlobal Judge Demo Walkthrough",
+        "",
+        "1. Open `/org/<orgId>/markets` for live Hedera HTS/HCS metrics, Uniswap v4 `DopaRiskGuardHook`, ENSv2 subtree management, and Tachi HTTP `402` flow.",
+        "2. Resolve `ens.eth` live against Ethereum Mainnet (`eth.drpc.org`), inspect ENSIP-25/26/28/31 payloads, and test live A2A & MCP endpoints.",
+        "3. Shared strictly in `#demo-showcase` for ETHGlobal judges and mentors; deployer vaults remain isolated.",
+      ].join("\n"),
+    },
+  },
+  {
+    title: "Private Treasury Vault & Deployer Key Rotation",
+    legacyTitle: "Private Leadership Key Rotation & Pricing Floor Brief",
+    channelName: "treasury-keys-vault",
+    preferredUserId: "user_zen_harry",
+    content: {
+      kind: "document",
+      markdown: [
+        "# Private Treasury Vault (`#treasury-keys-vault`)",
+        "",
+        "1. Sepolia and Mainnet ENSv2 registrar keys remain hardware-sealed and invisible to guest accounts.",
+        "2. Hard desk guardrails enforce a `3%` daily drawdown cap and `$500` autonomous swap ceiling.",
+        "3. Scoped strictly to `#treasury-keys-vault` core workspace admins.",
+      ].join("\n"),
+    },
+  },
+  {
+    title: "ENSv2 Fleet Subtree & ENSIP-25/26/28/31 Spec",
+    channelName: "ensv2-agents",
+    preferredUserId: "user_zen_harry",
+    content: {
+      kind: "document",
+      markdown: [
+        "# ENSv2 Agent Fleet Specification (`*.dopa.eth`)",
+        "",
+        "1. **Subtree Fleet**: Spawn specialized agents under `dopa.eth` (`ada.dopa.eth`, `theo.dopa.eth`, `lia.dopa.eth`, `astra.dopa.eth`) and prune weak performers in one click.",
+        "2. **Enhanced Access Control (EAC)**: 64-bit VerifiableFactory role bitmasks (`ROLE_SET_TEXT`, `ROLE_SPAWN_SUBNAME`, `ROLE_EXECUTE_SWAP`, `ROLE_PAY_X402`) gate live runtime actions.",
+        "3. **Standards**: ENSIP-25 ERC-7930 agent registry key, ENSIP-26 MCP & A2A text endpoints, ENSIP-28 EIP-191 account consents, and ENSIP-31 multi-chain payment preferences.",
+      ].join("\n"),
+    },
+  },
+];
+
+export async function ensureEthGlobalDriveArtifacts(
+  db: Database,
+  orgId: string,
+  options: { keyWrapper: KeyWrapper; platformBlobs?: BlobStore },
+): Promise<void> {
+  const platform = options.platformBlobs ?? createPostgresBlobStore(db);
+  const blobs = createBlobStoreResolver({
+    db,
+    keyWrappers: [options.keyWrapper],
+    platform,
+  });
+  const artifactDeps = { db, blobs };
+
+  const orgMembers = await db
+    .select({ userId: schema.organizationMembers.userId })
+    .from(schema.organizationMembers)
+    .where(eq(schema.organizationMembers.orgId, orgId));
+  const memberIds = orgMembers.map((m) => m.userId).filter((id) => id !== "user_zen_guest");
+  const memberSet = new Set(memberIds);
+  const fallbackUserId = memberSet.has("user_zen_harry") ? "user_zen_harry" : memberIds[0];
+  if (!fallbackUserId) return;
+
+  const activeChannels = await db
+    .select({ id: schema.channels.id, name: schema.channels.name })
+    .from(schema.channels)
+    .where(and(eq(schema.channels.orgId, orgId), eq(schema.channels.kind, "channel"), isNull(schema.channels.deletedAt)));
+  const channelByName = new Map(activeChannels.map((c) => [c.name, c.id]));
+
+  const orgAgents = await db
+    .select({ id: schema.agents.id, handle: schema.agents.handle })
+    .from(schema.agents)
+    .where(and(eq(schema.agents.orgId, orgId), isNull(schema.agents.deletedAt)));
+  const adaId = orgAgents.find((a) => a.handle.toLowerCase() === "ada")?.id ?? orgAgents[0]?.id;
+
+  const existingRows = await db
+    .select({
+      id: schema.artifacts.id,
+      title: schema.artifacts.title,
+      channelId: schema.artifacts.channelId,
+      kind: schema.artifacts.kind,
+    })
+    .from(schema.artifacts)
+    .where(and(eq(schema.artifacts.orgId, orgId), isNull(schema.artifacts.deletedAt)));
+
+  const rowByTitle = new Map(existingRows.map((r) => [r.title, r]));
+
+  for (const spec of ETHGLOBAL_DRIVE_ARTIFACTS) {
+    const targetChannelId = channelByName.get(spec.channelName) ?? null;
+    const existing = rowByTitle.get(spec.title);
+
+    if (existing) {
+      if (targetChannelId && existing.channelId !== targetChannelId) {
+        await db
+          .update(schema.artifacts)
+          .set({ channelId: targetChannelId })
+          .where(eq(schema.artifacts.id, existing.id));
+      }
+      continue;
+    }
+
+    const legacy = spec.legacyTitle ? rowByTitle.get(spec.legacyTitle) : undefined;
+    const preferredActorUserId = memberSet.has(spec.preferredUserId) ? spec.preferredUserId : fallbackUserId;
+
+    if (legacy) {
+      if (targetChannelId && legacy.channelId !== targetChannelId) {
+        await db
+          .update(schema.artifacts)
+          .set({ channelId: targetChannelId })
+          .where(eq(schema.artifacts.id, legacy.id));
+      }
+      if (targetChannelId && adaId && spec.content.kind === "diff") {
+        await db
+          .insert(schema.channelMembers)
+          .values({ orgId, channelId: targetChannelId, agentId: adaId })
+          .onConflictDoNothing();
+      }
+      if (targetChannelId) {
+        await db
+          .insert(schema.channelMembers)
+          .values({ orgId, channelId: targetChannelId, userId: preferredActorUserId })
+          .onConflictDoNothing();
+      }
+      const actor =
+        spec.content.kind === "diff" && adaId && targetChannelId
+          ? ({ type: "agent", agentId: adaId, channelId: targetChannelId } as const)
+          : ({ type: "person", userId: preferredActorUserId } as const);
+      await updateArtifact(artifactDeps, actor, orgId, legacy.id, {
+        title: spec.title,
+        content: spec.content,
+        note: "Updated for Dopa · ETHGlobal Agentic Markets",
+      });
+      rowByTitle.delete(legacy.title);
+      rowByTitle.set(spec.title, { ...legacy, title: spec.title, channelId: targetChannelId });
+      continue;
+    }
+
+    if (targetChannelId) {
+      await db
+        .insert(schema.channelMembers)
+        .values({ orgId, channelId: targetChannelId, userId: preferredActorUserId })
+        .onConflictDoNothing();
+    }
+    const created = await createArtifact(artifactDeps, { type: "person", userId: preferredActorUserId }, orgId, {
+      title: spec.title,
+      channelId: targetChannelId,
+      content: spec.content,
+    });
+    rowByTitle.set(spec.title, {
+      id: created.id,
+      title: created.title,
+      channelId: targetChannelId,
+      kind: created.kind,
+    });
   }
 }

@@ -6,8 +6,10 @@ import {
   useArtifactVersions,
   useChannels,
   useSaveArtifact,
+  useSendDm,
 } from "@agenteschat/client";
 import { artifactText, KIND_ICON } from "@agenteschat/client/lib/artifacts";
+import { canTalk, listsAgent } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { fileIcon, formatBytes, isPreviewImage, previewKind } from "@agenteschat/client/lib/files";
 import { keepWhole, relativeTime } from "@agenteschat/client/lib/format";
@@ -28,9 +30,11 @@ import {
   Textarea,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useMatchMedia } from "@/hooks/useMatchMedia";
@@ -153,9 +157,13 @@ export function ArtifactViewer({
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
+  const navigate = useNavigate();
   const toast = useToast();
+  const dir = useDirectory(org.id);
   const authorName = useAuthorName();
   const channels = useChannels(org.id);
+  const askDm = useSendDm(org.id);
+  const askable = dir.agents.filter((ag) => listsAgent(org, ag) && canTalk(ag));
   const query = useArtifact(org.id, id, version);
   const [editing, setEditing] = useState(false);
   const remover = useDeleteArtifact(onClose);
@@ -269,6 +277,66 @@ export function ArtifactViewer({
             </MenuItem>
           ))}
         </Menu>
+      )}
+      {askable.length > 0 && (
+        <Menu
+          align="end"
+          label="Ask an agent about this file"
+          trigger={
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="agent"
+              loading={askDm.isPending}
+              data-testid="artifact-ask-agent-btn"
+              title="Ask an agent to review or edit this file"
+            >
+              {words("Ask Agent")}
+            </Button>
+          }
+        >
+          {askable.map((ag) => (
+            <MenuItem
+              key={ag.id}
+              leading={<AgentAvatar agentId={ag.id} name={ag.name} size="xs" />}
+              onSelect={() => {
+                const url = artifactLink(window.location.origin, org.id, a.id, a.shownVersion);
+                askDm.mutate(
+                  {
+                    agentId: ag.id,
+                    body: `Review Drive file "${a.title}" (${url}) and suggest next actions.`,
+                  },
+                  {
+                    onSuccess: () => {
+                      onClose();
+                      void navigate({
+                        to: "/org/$orgId/dm/agent/$agentId",
+                        params: { orgId: org.id, agentId: ag.id },
+                      });
+                    },
+                  },
+                );
+              }}
+            >
+              {ag.name}
+            </MenuItem>
+          ))}
+        </Menu>
+      )}
+      {channel && (
+        <Button
+          size="sm"
+          variant="ghost"
+          icon="channel"
+          data-testid="artifact-open-channel-btn"
+          title={`Open #${channel.name}`}
+          onClick={() => {
+            onClose();
+            void navigate({ to: "/org/$orgId/c/$channelId", params: { orgId: org.id, channelId: channel.id } });
+          }}
+        >
+          {words(`#${channel.name}`)}
+        </Button>
       )}
       {a.inDrive !== false && (
         <Button
