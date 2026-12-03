@@ -56,6 +56,7 @@ describe("provider marks where a provider is named", () => {
       "OpenAI",
       "Gemini",
       "OpenRouter",
+      "ZRoute",
       "DeepSeek",
       "Kimi",
       "Z.ai",
@@ -68,6 +69,7 @@ describe("provider marks where a provider is named", () => {
     expect(gemini.querySelector(".ac-brand img")?.getAttribute("src")).toBe("/brands/gemini.png");
     // OpenRouter's glyph, in the theme's ink like OpenAI's.
     expect(marks(screen().getByRole("option", { name: "OpenRouter" }))).toEqual(["openrouter"]);
+    expect(marks(screen().getByRole("option", { name: "ZRoute" }))).toEqual(["zroute"]);
   });
 
   test("Criar agente: each model in Quem pensa wears its provider's mark, under its provider's name", async () => {

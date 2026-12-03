@@ -35,7 +35,9 @@ export function createModelProviders(
           : p.protocol === "gemini"
             ? createGeminiProvider()
             : p.protocol === "openrouter"
-              ? createOpenRouterProvider()
+              ? p.baseURL
+                ? createOpenRouterProvider({ compatible: { id, baseURL: p.baseURL } })
+                : createOpenRouterProvider()
               : createAnthropicProvider({ id, baseURL: p.baseURL, compat: p.compat }),
     ]),
   );

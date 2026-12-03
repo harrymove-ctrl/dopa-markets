@@ -54,6 +54,16 @@ describe("whose key is it", () => {
     expect(providerOf("openrouter")).toMatchObject({ label: "OpenRouter", site: "openrouter.ai/keys" });
   });
 
+  test("a ZRoute key fits ZRoute alone, whichever provider was chosen", () => {
+    const zrouteKey = ["zr", "live", "0123456789abcdef"].join("_");
+    expect(ids(zrouteKey)).toEqual(["zroute"]);
+    expect(providerGuess(zrouteKey, "openai")).toBe("zroute");
+    expect(keyLooksValid("zroute", ` ${zrouteKey} `)).toBe(true);
+    expect(keyLooksValid("zroute", "zr_short")).toBe(false);
+    expect(keyLooksValid("zroute", "sk-0123456789abcdef0123456789abcdef")).toBe(false);
+    expect(providerOf("zroute")).toMatchObject({ label: "ZRoute", site: "zroute.ai/api-keys" });
+  });
+
   test("the key panel's first step: where a plan's key goes, billing, OpenRouter's privacy; nothing for the others", () => {
     const hint = (id: string) => {
       const p = providerOf(id);

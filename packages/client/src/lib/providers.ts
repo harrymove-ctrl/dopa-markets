@@ -64,6 +64,14 @@ export const PROVIDERS = [
     privacy: true,
   },
   {
+    id: "zroute",
+    label: "ZRoute",
+    placeholder: "zr_live_…",
+    pattern: /^zr_[A-Za-z0-9_-]{12,}$/,
+    site: "zroute.ai/api-keys",
+    privacy: true,
+  },
+  {
     id: "deepseek",
     label: "DeepSeek",
     placeholder: "sk-…",
@@ -82,7 +90,7 @@ export const PROVIDERS = [
   {
     id: "zai",
     label: "Z.ai",
-    pattern: /^(?!sk-|AQ\.|AIza)[A-Za-z0-9._-]{16,}$/,
+    pattern: /^(?!sk-|zr_|AQ\.|AIza)[A-Za-z0-9._-]{16,}$/,
     site: "z.ai/manage-apikey/apikey-list",
     plans: true,
   },
@@ -90,7 +98,7 @@ export const PROVIDERS = [
     id: "minimax",
     label: "MiniMax",
     // `sk-cp-` keys are its coding plan's.
-    pattern: /^(?!sk-ant-|sk-cp-|sk-or-|AQ\.|AIza)[A-Za-z0-9._-]{16,}$/,
+    pattern: /^(?!sk-ant-|sk-cp-|sk-or-|zr_|AQ\.|AIza)[A-Za-z0-9._-]{16,}$/,
     site: "platform.minimax.io/user-center/basic-information/interface-key",
     plans: true,
   },

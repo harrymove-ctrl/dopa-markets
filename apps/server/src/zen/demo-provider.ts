@@ -25,6 +25,7 @@ const REAL_PROVIDER_FALLBACK_MODELS: Record<string, string> = {
   openai: "gpt-4.1-mini",
   gemini: "gemini-2.5-flash",
   openrouter: "google/gemini-2.5-flash",
+  zroute: "zroute/auto",
   deepseek: "deepseek-chat",
   moonshot: "kimi-k2-0711-preview",
   zai: "glm-4.5",

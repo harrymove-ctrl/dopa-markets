@@ -67,6 +67,12 @@ export const PROVIDERS = {
   },
   // Its models come from its public list at run time (`openrouter.ts`), never from this catalog.
   openrouter: { label: "OpenRouter", protocol: "openrouter" },
+  // ZRoute multi-provider OpenAI-compatible gateway (`POST /openai/v1/chat/completions`, `zroute/auto`).
+  zroute: {
+    label: "ZRoute",
+    protocol: "openrouter",
+    baseURL: process.env.ZROUTE_API_BASE_URL?.trim() || "https://api.zroute.ai/openai/v1",
+  },
   // A workspace's own endpoint (ADR 0146): its address, API style and models live on its credential (`custom.ts`).
   custom: { label: "Other provider", protocol: "custom" },
 } as const satisfies Record<string, ProviderInfo>;
@@ -359,6 +365,18 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     serverSideFallback: false,
     cheap: true,
     tier: "small",
+  },
+  "zroute/auto": {
+    provider: "zroute",
+    label: "ZRoute Auto",
+    prices: { input: 500, output: 2000, cacheRead: 50, cacheWrite: 500 },
+    contextWindow: 1_000_000,
+    serverSideFallback: false,
+    cheap: true,
+    router: true,
+    leastThinking: "off",
+    recommended: true,
+    tier: "medium",
   },
 };
 

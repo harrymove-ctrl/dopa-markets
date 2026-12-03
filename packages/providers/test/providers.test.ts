@@ -3,7 +3,11 @@ import {
   cheapModelOf,
   contextWindowOf,
   costNanoUsd,
+  createModelProviders,
+  createOpenRouterProvider,
   isKnownModel,
+  keyCheckRequest,
+  keyRefusalOf,
   listedModels,
   MODEL_CATALOG,
   MODEL_TIERS,
@@ -129,6 +133,7 @@ describe("pricing", () => {
       ["MiniMax-M3"],
       // OpenRouter's come from its list.
       [],
+      ["zroute/auto"],
     ]);
   });
 
@@ -158,6 +163,7 @@ describe("pricing", () => {
       "glm-5.3-flash",
       "MiniMax-M3.1-Flash",
       null,
+      "zroute/auto",
       null,
     ]);
     const line = (provider: string) => MODEL_TIERS.map((tier) => modelForTier(provider, tier));
@@ -178,6 +184,7 @@ describe("pricing", () => {
       "glm-5.3-flash",
       "MiniMax-M3",
       null,
+      "zroute/auto",
       null,
     ]);
     for (const provider of PROVIDER_IDS) {
@@ -320,5 +327,62 @@ describe("providerCause", () => {
   test("a refusal that names no cause stays the provider's to say", () => {
     expect(cause(400, "provider rejected the request (400)", "tools: too many")).toBeNull();
     expect(cause(undefined, "could not read the model's reply: the stream ended early")).toBeNull();
+  });
+});
+
+describe("zroute provider", () => {
+  test("registered in catalog, model factory, and key check with allow + 401 failure paths", async () => {
+    expect(createModelProviders().zroute?.id).toBe("zroute");
+    expect(cheapModelOf("zroute")).toBe("zroute/auto");
+    expect(modelForTier("zroute", "small")).toBe("zroute/auto");
+    expect(modelForTier("zroute", "medium")).toBe("zroute/auto");
+    expect(modelForTier("zroute", "large")).toBe("zroute/auto");
+    const checkReq = keyCheckRequest("zroute", new AbortController().signal);
+    expect(checkReq?.model).toBe("zroute/auto");
+
+    const seen: { url: string; auth: string | null; body: Record<string, unknown> }[] = [];
+    const sse =
+      'data: {"id":"zr-1","model":"zroute/auto","choices":[{"index":0,"delta":{"content":"pong"},"finish_reason":null}]}\n\n' +
+      'data: {"id":"zr-1","model":"zroute/auto","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":2}}\n\n' +
+      "data: [DONE]\n\n";
+    const okFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+      const rawBody = typeof init?.body === "string" ? init.body : "{}";
+      seen.push({ url, auth: headers.get("authorization"), body: JSON.parse(rawBody) as Record<string, unknown> });
+      return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+    }) as typeof fetch;
+
+    const okProvider = createOpenRouterProvider({
+      compatible: { id: "zroute", baseURL: "https://api.zroute.ai/openai/v1" },
+      fetch: okFetch,
+      maxRetries: 0,
+    });
+    const deltas: string[] = [];
+    const result = await okProvider.stream(checkReq!, { apiKey: "zr_live_testkey_1234567890", onDelta: (d) => deltas.push(d) });
+    expect(deltas.join("")).toBe("pong");
+    expect(result.text).toBe("pong");
+    expect(seen[0]?.url).toBe("https://api.zroute.ai/openai/v1/chat/completions");
+    expect(seen[0]?.auth).toBe("Bearer zr_live_testkey_1234567890");
+    expect(seen[0]?.body.model).toBe("zroute/auto");
+
+    const failFetch = (async () =>
+      new Response(JSON.stringify({ error: { message: "Incorrect API key provided" } }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch;
+    const failProvider = createOpenRouterProvider({
+      compatible: { id: "zroute", baseURL: "https://api.zroute.ai/openai/v1" },
+      fetch: failFetch,
+      maxRetries: 0,
+    });
+    let caught: unknown;
+    try {
+      await failProvider.stream(checkReq!, { apiKey: "zr_live_invalid_0000", onDelta: () => {} });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(ProviderError);
+    expect(keyRefusalOf(caught as ProviderError)).toBe("invalid");
   });
 });
