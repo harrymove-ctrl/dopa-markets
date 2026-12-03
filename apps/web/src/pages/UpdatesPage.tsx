@@ -86,9 +86,9 @@ const RELEASES: ReleaseEntry[] = [
             codes: ["Tour", "Onboarding"],
           },
           {
-            lead: "Full CommandOSS team directory.",
+            lead: "ETHGlobal Agentic Markets builder directory.",
             detail:
-              "Added all 11 CommandOSS members, 4 specialist agents, and 1 external guest with crisp pixel avatars.",
+              "Added core builders, 4 specialist market agents (@ada, @theo, @lia, @astra), and scoped judge access with crisp pixel avatars.",
             codes: ["Team", "Directory"],
           },
           {
@@ -119,7 +119,7 @@ const RELEASES: ReleaseEntry[] = [
   {
     version: "0.2.0",
     date: "November 12, 2026",
-    title: "Team chat rooms, Hold-to-Approve checks, and Mac Studio runner",
+    title: "ETHGlobal Discord-style channels, Hold-to-Approve checks, and Mac Studio runner",
     epics: ["Team Rooms", "Signed Log", "Own Mac"],
     groups: [
       {
@@ -127,10 +127,10 @@ const RELEASES: ReleaseEntry[] = [
         label: "NEW",
         items: [
           {
-            lead: "Self-hosted team chat with 4 AI teammates.",
+            lead: "Discord-style hackathon channels with 4 AI teammates.",
             detail:
-              "@ada, @theo, @lia, and @astra work alongside your team in public rooms (#general, #release-2-4, #ops-triage), private #exec-security, and #client-shared.",
-            codes: ["Chat Rooms", "Private Notes"],
+              "@ada, @theo, @lia, and @astra collaborate in #announcements, #ensv2-agents, #uniswap-v4-hooks, #hedera-treasury, and #tachi-btc-x402, with private #treasury-keys-vault and #demo-showcase.",
+            codes: ["Chat Rooms", "Private Vault"],
           },
           {
             lead: "Tamper-checked action history for every step.",
@@ -141,7 +141,7 @@ const RELEASES: ReleaseEntry[] = [
           {
             lead: "Hold to Approve, portable export, and paired Mac.",
             detail:
-              "Live releases pause for Hold-to-Approve, export strips out all raw passwords, and tasks can run on your paired Mac Studio with zero open firewall ports.",
+              "Live releases and large swaps pause for Hold-to-Approve, export strips out all raw passwords, and tasks can run on your paired Mac Studio with zero open firewall ports.",
             codes: ["Approvals", "Export", "Own Mac"],
           },
         ],
@@ -153,7 +153,7 @@ const RELEASES: ReleaseEntry[] = [
           {
             lead: "Automated room privacy and tamper tests passed.",
             detail:
-              "Checked multi-model routing, instant fake-edit detection, private #exec-security room blocks, and guest visibility limits.",
+              "Checked multi-model routing, instant fake-edit detection, private #treasury-keys-vault room blocks, and judge visibility limits.",
             codes: ["Privacy Check", "5/5 tests"],
           },
         ],
@@ -203,9 +203,9 @@ const PRD_NOTES: PrdNoteRow[] = [
   {
     id: "Rooms & Privacy",
     status: "Live",
-    title: "Public Team Rooms, Private Admin Notes, and Guest Rooms",
+    title: "ETHGlobal Track Rooms, Private Vaults, and Judge Rooms",
     summary:
-      "Shared channels (#general, #release-2-4, #ops-triage) stay open to your team, #exec-security stays private to admins, and #client-shared shows guests only approved updates.",
+      "Shared track rooms (#announcements, #ensv2-agents, #uniswap-v4-hooks, #hedera-treasury, #tachi-btc-x402) stay open to your team, #treasury-keys-vault stays private to admins, and #demo-showcase shows judges only approved demos.",
   },
   {
     id: "Teamwork & Phone",
@@ -502,9 +502,9 @@ export function UpdatesPage() {
         <main>
           <section className="up-hero" id="top">
             <p className="up-eyebrow">Updates</p>
-            <h1 className="up-title">What’s new in Ergo.</h1>
+            <h1 className="up-title">What’s new in Dopa.</h1>
             <p className="up-lead">
-              Follow new team features, simpler approvals, and clearer safety rules built for CommandOSS.
+              Follow new agent workflows, ETHGlobal track rooms, simpler approvals, and clearer safety rules.
             </p>
             <div className="up-hero-pills">
               <span className="up-stat-pill">
@@ -513,7 +513,7 @@ export function UpdatesPage() {
               </span>
               <span className="up-stat-pill">
                 <span className="up-stat-dot" />
-                11 CommandOSS Members + 4 Agents
+                ETHGlobal Builders + 4 Market Agents
               </span>
               <span className="up-stat-pill">
                 <span className="up-stat-dot" />9 Team Safety Rules Live

@@ -243,3 +243,16 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Discord-style ETHGlobal channel category headers */
+.sidebar__section--category:not(.sidebar__section--group) {
+  margin-top: 8px;
+}
+
+.sidebar__section--category:not(.sidebar__section--group) .sidebar__section-head .sidebar__label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}

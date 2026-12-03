@@ -57,11 +57,11 @@ export async function ensureZenShowcaseSeeded(
     .from(schema.channels)
     .where(eq(schema.channels.orgId, orgId));
   const chanByName = new Map(chanRows.map((c) => [c.name, c.id]));
-  const releaseChanId = chanByName.get("release-2-4");
-  const opsChanId = chanByName.get("ops-triage");
-  const archChanId = chanByName.get("zen-architecture");
-  const execSecChanId = chanByName.get("exec-security");
-  const clientChanId = chanByName.get("client-shared");
+  const releaseChanId = chanByName.get("ship-log") ?? chanByName.get("release-2-4");
+  const opsChanId = chanByName.get("mentor-help") ?? chanByName.get("ops-triage");
+  const archChanId = chanByName.get("agent-architecture") ?? chanByName.get("zen-architecture");
+  const execSecChanId = chanByName.get("treasury-keys-vault") ?? chanByName.get("exec-security");
+  const clientChanId = chanByName.get("demo-showcase") ?? chanByName.get("client-shared");
   if (!releaseChanId || !opsChanId || !archChanId || !execSecChanId || !clientChanId) return;
 
   const [machine] = await db

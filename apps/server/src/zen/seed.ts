@@ -11,6 +11,7 @@ import {
 } from "@agenteschat/engine";
 import { hashCanonical, sha256Hex } from "./crypto";
 import { ZEN_DEMO_KEY_PREFIX } from "./demo-provider";
+import { ensureEthGlobalDiscordChannels, ETHGLOBAL_ORG_CONTEXT } from "./ethglobal-channels";
 import { appendZenReceipt, ensureZenDecisionsSeeded, ensureZenTables, upsertPqEntity } from "./ledger";
 import { ensureZenShowcaseSeeded } from "./showcase-seed";
 
@@ -409,7 +410,7 @@ export async function seedZenWorkspace(
       WHERE org_id = ${existing[0].id}
         AND user_id = 'user_zen_guest'
         AND channel_id NOT IN (
-          SELECT id FROM channels WHERE org_id = ${existing[0].id} AND name = 'client-shared'
+          SELECT id FROM channels WHERE org_id = ${existing[0].id} AND name IN ('client-shared', 'demo-showcase')
         )
     `);
     const demoTokenHash = sha256Hex("agm_ergo_zen_byoc_demo_token");
@@ -417,6 +418,7 @@ export async function seedZenWorkspace(
       .update(schema.machines)
       .set({ online: false })
       .where(and(eq(schema.machines.orgId, existing[0].id), eq(schema.machines.tokenHash, demoTokenHash)));
+    await ensureEthGlobalDiscordChannels(db, existing[0].id);
     await ensureZenDecisionsSeeded(db, existing[0].id);
     await ensureZenShowcaseSeeded(db, existing[0].id, { keyWrapper, platformBlobs });
     return { orgId: existing[0].id, seeded: false };
@@ -447,8 +449,7 @@ export async function seedZenWorkspace(
   // 2. Create workspace & default roles
   const { organization: org, general } = await createOrganization(db, harryId, {
     name: ZEN_ORG_NAME,
-    context:
-      "CommandOSS is Customer Zero (M1) for Ergo (Codename ZEN): autonomous 24/7 agent staff across engineering, QA, release, and operations, running on open multi-provider routing (zroute.ai + BYOC) with 100% post-quantum ML-DSA-65 provenance.",
+    context: ETHGLOBAL_ORG_CONTEXT,
   });
 
   await createDefaultRoles(db, org.id).catch(() => {});
@@ -1857,6 +1858,7 @@ export async function seedZenWorkspace(
     createdAt: tMinus(20),
   });
 
+  await ensureEthGlobalDiscordChannels(db, org.id);
   await ensureZenDecisionsSeeded(db, org.id);
   await ensureZenShowcaseSeeded(db, org.id, { keyWrapper, platformBlobs });
 

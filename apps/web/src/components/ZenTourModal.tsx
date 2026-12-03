@@ -21,40 +21,40 @@ interface TourStep {
 const TOUR_STEPS: TourStep[] = [
   {
     number: "01",
-    title: "Chat with AI teammates in team rooms",
+    title: "Chat with AI teammates in ETHGlobal rooms",
     summary:
-      "Ask @ada, @theo, @lia, or @astra inside a room. They fix Google sign-in bugs, check mobile views, and review Google Drive renewals right in thread.",
-    whatToCheck: "Open #release-2-4 to see @theo flag a domain login bug, @ada open PR #421, and @lia prepare v2.4.0.",
+      "Ask @ada, @theo, @lia, or @astra inside track rooms. They audit ENSv2 subnames, Uniswap v4 hooks, Hedera receipts, and ship updates in thread.",
+    whatToCheck: "Open #ensv2-agents or #ship-log to inspect active ENSIP-25/26/28/31 records and hackathon build updates.",
     icon: "message",
     target: "release",
-    ctaLabel: "Open #release-2-4",
+    ctaLabel: "Open #ensv2-agents",
   },
   {
     number: "02",
-    title: "Separate private rooms and external clients",
+    title: "Separate private vaults and judge demos",
     summary:
-      "Leadership notes stay locked inside #exec-security while external guests only see updates posted inside #client-shared.",
-    whatToCheck: "Switch to Tyr or External Client inside Safety & Export to verify private rooms vanish.",
+      "Deployer keys stay locked inside #treasury-keys-vault while ETHGlobal judges and mentors only see approved demos inside #demo-showcase.",
+    whatToCheck: "Switch to Tyr or External Client inside Safety & Export to verify #treasury-keys-vault stays hidden.",
     icon: "shield",
     target: "exec",
-    ctaLabel: "Check #exec-security",
+    ctaLabel: "Check #treasury-keys-vault",
   },
   {
     number: "03",
     title: "Hold to approve important updates",
     summary:
-      "Agents stop before sending Gmail drafts or publishing releases so your team reviews clear changes before anything goes live.",
-    whatToCheck: "Review the pending v2.4.0 card in Approvals and test Hold to Approve.",
+      "Agents stop before sending Gmail drafts, executing high-notional swaps, or publishing releases so your team reviews clear changes first.",
+    whatToCheck: "Review the pending swaps and release cards in Approvals and test Hold to Approve.",
     icon: "approve",
     target: "approvals",
     ctaLabel: "Open Approvals",
   },
   {
     number: "04",
-    title: "Connect apps, computers, and Safety & Export",
+    title: "Connect apps, ZRoute, and Safety & Export",
     summary:
-      "Link GitHub, Google Drive, Slack, and your Mac Studio with an outbound tunnel, review safety rules, or export your data anytime.",
-    whatToCheck: "Open Workspace Settings or Safety & Export to inspect connected computers and .ergo-bundle export.",
+      "Link GitHub, Google Drive, ZRoute API keys, and your Mac Studio with an outbound tunnel, review safety rules, or export signed packs.",
+    whatToCheck: "Open Workspace Settings or Safety & Export to inspect ZRoute routing and signed backups.",
     icon: "home",
     target: "settings",
     ctaLabel: "Open Settings",
@@ -78,8 +78,14 @@ export function ZenTourModal({
   const step = TOUR_STEPS[stepIndex] ?? TOUR_STEPS[0];
   if (!step) return null;
 
-  const releaseChannel = channels.find((c) => c.name === "release-2-4");
-  const execChannel = channels.find((c) => c.name === "exec-security");
+  const releaseChannel =
+    channels.find((c) => c.name === "ensv2-agents") ??
+    channels.find((c) => c.name === "ship-log") ??
+    channels.find((c) => c.name === "release-2-4") ??
+    channels[0];
+  const execChannel =
+    channels.find((c) => c.name === "treasury-keys-vault") ??
+    channels.find((c) => c.name === "exec-security");
 
   return (
     <Dialog

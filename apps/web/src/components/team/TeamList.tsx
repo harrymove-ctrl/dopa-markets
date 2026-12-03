@@ -419,8 +419,8 @@ function PeopleTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
             onChange={(e) => setQuery(e.target.value)}
             onClear={() => setQuery("")}
             clearLabel={t("filters.clearSearch")}
-            placeholder="Search CommandOSS name, @handle, or title..."
-            aria-label="Search CommandOSS roster"
+            placeholder="Search builder name, @handle, or role..."
+            aria-label="Search ETHGlobal team roster"
           />
         }
         actions={
@@ -438,21 +438,21 @@ function PeopleTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
       />
 
       {mode !== "table" && (
-        <section className="team-cmdoss-showcase" data-testid="commandoss-roster-showcase" aria-label="CommandOSS Team Roster">
+        <section className="team-cmdoss-showcase" data-testid="commandoss-roster-showcase" aria-label="ETHGlobal Hackathon Team Roster">
           <header className="team-cmdoss-showcase__head">
             <div className="team-cmdoss-showcase__prompt">
-              <span className="team-cmdoss-showcase__ps1">cmdoss@ergo:~$</span>
+              <span className="team-cmdoss-showcase__ps1">dopa@ethglobal:~$</span>
               <code className="team-cmdoss-showcase__cmd">./team</code>
               <span className="team-cmdoss-showcase__cursor" aria-hidden="true" />
             </div>
             <div className="team-cmdoss-showcase__sub">
-              <span>CommandOSS · Customer Zero (M1)</span>
+              <span>ETHGlobal Agentic Markets · Core Builders</span>
               <span>·</span>
               <span>{commandOssPeople.length} core staff</span>
               {guestPeople.length > 0 && (
                 <>
                   <span>·</span>
-                  <span>{guestPeople.length} scoped guest (F2.8)</span>
+                  <span>{guestPeople.length} judge / mentor</span>
                 </>
               )}
             </div>
@@ -500,7 +500,7 @@ function PeopleTable({ agents, groups }: { agents: TeamAgent[]; groups: AgentGro
 
           {guestPeople.length > 0 && (
             <footer className="team-cmdoss-guests" data-testid="commandoss-guest-strip">
-              <span className="team-cmdoss-guests__label">SCOPED PARTNER ACCESS (ZEN-F2.8)</span>
+              <span className="team-cmdoss-guests__label">ETHGLOBAL JUDGES &amp; MENTORS</span>
               <div className="team-cmdoss-guests__list">
                 {guestPeople.map((g) => (
                   <span key={g.userId} className="team-cmdoss-guests__chip">

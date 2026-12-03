@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createMemoryPubSub } from "@agenteschat/adapters";
-import { eq, schema } from "@agenteschat/db";
+import { and, count, eq, isNull, schema } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
 import { createLocalKeyWrapper } from "@agenteschat/engine";
 import { Hono } from "hono";
 import { verifyMessage } from "viem";
 import { signOwnedAccountConsent } from "./ensv2";
+import { ensureEthGlobalDiscordChannels } from "./ethglobal-channels";
 import { zenModule } from "./module";
 import { verifyX402SignalRequest } from "./dopa-markets";
 import { verifyZenLedger } from "./ledger";
@@ -393,5 +394,102 @@ describe("Dopa ETHGlobal Agentic Markets 4-track integration", () => {
     });
     expect(prunedSwap.status).toBe(422);
     expect(((await prunedSwap.json()) as { code: string }).code).toBe("ENS_AGENT_PRUNED");
+  });
+
+  test("ETHGlobal Hackathon Discord categories, channels, idempotency, and private vault isolation", async () => {
+    const categories = await handle.db
+      .select()
+      .from(schema.channelCategories)
+      .where(eq(schema.channelCategories.orgId, seededOrgId));
+    const orderedCats = [...categories].sort((a, b) => a.position - b.position).map((c) => c.name);
+    expect(orderedCats).toEqual([
+      "ETHGlobal Info",
+      "Agentic Markets Tracks",
+      "Build & War Room",
+      "Submission & Judges",
+    ]);
+
+    const catById = new Map(categories.map((c) => [c.id, c.name]));
+    const activeChannels = await handle.db
+      .select()
+      .from(schema.channels)
+      .where(
+        and(
+          eq(schema.channels.orgId, seededOrgId),
+          eq(schema.channels.kind, "channel"),
+          isNull(schema.channels.deletedAt),
+        ),
+      );
+
+    const names = activeChannels.map((c) => c.name);
+    for (const legacy of ["release-2-4", "ops-triage", "zen-architecture", "exec-security", "client-shared"]) {
+      expect(names).not.toContain(legacy);
+    }
+
+    const expectedByCat = new Map<string, string>([
+      ["announcements", "ETHGlobal Info"],
+      ["general", "ETHGlobal Info"],
+      ["rules-and-bounties", "ETHGlobal Info"],
+      ["ensv2-agents", "Agentic Markets Tracks"],
+      ["uniswap-v4-hooks", "Agentic Markets Tracks"],
+      ["hedera-treasury", "Agentic Markets Tracks"],
+      ["tachi-btc-x402", "Agentic Markets Tracks"],
+      ["ship-log", "Build & War Room"],
+      ["mentor-help", "Build & War Room"],
+      ["agent-architecture", "Build & War Room"],
+      ["demo-showcase", "Submission & Judges"],
+      ["treasury-keys-vault", "Submission & Judges"],
+    ]);
+    for (const [channelName, catName] of expectedByCat.entries()) {
+      const ch = activeChannels.find((c) => c.name === channelName);
+      expect(ch).toBeDefined();
+      expect(catById.get(ch!.categoryId ?? "")).toBe(catName);
+    }
+
+    const ensChannel = activeChannels.find((c) => c.name === "ensv2-agents")!;
+    const [beforeEnsMsgs] = await handle.db
+      .select({ total: count() })
+      .from(schema.messages)
+      .where(and(eq(schema.messages.orgId, seededOrgId), eq(schema.messages.channelId, ensChannel.id)));
+
+    // Re-running must be strictly idempotent (zero duplicate categories, channels, or messages)
+    await ensureEthGlobalDiscordChannels(handle.db, seededOrgId);
+
+    const afterCategories = await handle.db
+      .select()
+      .from(schema.channelCategories)
+      .where(eq(schema.channelCategories.orgId, seededOrgId));
+    const afterChannels = await handle.db
+      .select()
+      .from(schema.channels)
+      .where(
+        and(
+          eq(schema.channels.orgId, seededOrgId),
+          eq(schema.channels.kind, "channel"),
+          isNull(schema.channels.deletedAt),
+        ),
+      );
+    const [afterEnsMsgs] = await handle.db
+      .select({ total: count() })
+      .from(schema.messages)
+      .where(and(eq(schema.messages.orgId, seededOrgId), eq(schema.messages.channelId, ensChannel.id)));
+
+    expect(afterCategories.length).toBe(categories.length);
+    expect(afterChannels.length).toBe(activeChannels.length);
+    expect(afterEnsMsgs?.total ?? 0).toBe(beforeEnsMsgs?.total ?? 0);
+    expect(afterEnsMsgs?.total ?? 0).toBeGreaterThanOrEqual(2);
+
+    // Failure / isolation check: guest sees #demo-showcase ONLY, never #treasury-keys-vault or #ensv2-agents
+    const guestMemberships = await handle.db
+      .select({ channelId: schema.channelMembers.channelId })
+      .from(schema.channelMembers)
+      .where(and(eq(schema.channelMembers.orgId, seededOrgId), eq(schema.channelMembers.userId, guestUser.id)));
+    const guestChanIds = new Set(guestMemberships.map((m) => m.channelId));
+    const showcaseCh = activeChannels.find((c) => c.name === "demo-showcase")!;
+    const vaultCh = activeChannels.find((c) => c.name === "treasury-keys-vault")!;
+
+    expect(guestChanIds.has(showcaseCh.id)).toBe(true);
+    expect(guestChanIds.has(vaultCh.id)).toBe(false);
+    expect(guestChanIds.has(ensChannel.id)).toBe(false);
   });
 });

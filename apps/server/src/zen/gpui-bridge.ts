@@ -298,6 +298,8 @@ async function resolveBridgeChannel(deps: BridgeDeps, orgId: string, hint?: stri
     if (match) return match;
   }
   return (
+    visible.find((r) => slugOfChannelName(r.name) === "ship-log") ??
+    visible.find((r) => slugOfChannelName(r.name) === "ensv2-agents") ??
     visible.find((r) => slugOfChannelName(r.name) === "release-2-4") ??
     visible.find((r) => slugOfChannelName(r.name) === "ops-triage") ??
     visible[0] ??
@@ -343,9 +345,14 @@ async function executeBridgeChatTurn(
   const knownHandles = orgAgents.map((a) => a.handle);
   const explicit = extractExplicitAgentHandle(body.prompt, knownHandles.length > 0 ? knownHandles : undefined);
   const resolvedChannel = await resolveBridgeChannel(deps, org.id, body.channelId);
-  const channelSlug = resolvedChannel ? slugOfChannelName(resolvedChannel.name) : "release-2-4";
+  const channelSlug = resolvedChannel ? slugOfChannelName(resolvedChannel.name) : "ship-log";
   const bridgeChannelId = `ch_${channelSlug.replace(/-/g, "_")}`;
-  const defaultAgentHint = channelSlug === "ops-triage" ? "@astra" : channelSlug === "general" ? "@ada" : "@lia";
+  const defaultAgentHint =
+    channelSlug === "mentor-help" || channelSlug === "ops-triage" || channelSlug === "tachi-btc-x402"
+      ? "@astra"
+      : channelSlug === "general" || channelSlug === "ensv2-agents"
+        ? "@ada"
+        : "@lia";
   const desiredHandle = body.agentHandle?.trim() || explicit || defaultAgentHint;
   const resolvedAgent = await resolveBridgeAgent(deps, org.id, desiredHandle);
   const agentHandle = resolvedAgent
