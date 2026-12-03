@@ -120,6 +120,13 @@ export function BusinessStep({
   );
 }
 
+const MARKET_TEMPLATE_TRACKS: Record<string, readonly string[]> = {
+  agentic_desk: ["Uniswap v4 Hook", "ENS ERC-8004", "Tachi BTC x402", "Hedera HTS + HCS"],
+  uniswap_hooks: ["Uniswap v4 Hook", "ENS ERC-8004"],
+  btc_x402: ["Tachi BTC x402", "Uniswap v4 Hook", "ENS ERC-8004"],
+  hedera_treasury: ["Hedera HTS + HCS", "ENS ERC-8004", "Tachi BTC x402"],
+};
+
 /**
  * Step 3, "Your team", once "Start with a ready-made team" answered how to start (`TeamStart`, ADR 0162 amended
  * 2026-11-11): the template for the workspace's business (another one from the select), made in one click with no model
@@ -189,6 +196,18 @@ export function TeamStep({
               disabled={!chosen}
             />
           </Field>
+          {chosen && (
+            <div className="onb__template-meta">
+              <p className="onb__help">{chosen.description}</p>
+              {MARKET_TEMPLATE_TRACKS[chosen.id] && (
+                <div className="onb__tracks" aria-label="ETHGlobal tracks">
+                  {MARKET_TEMPLATE_TRACKS[chosen.id]?.map((track) => (
+                    <Chip key={track}>{track}</Chip>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {chosen ? (
             <TeamPlanBody plan={chosen.team} reviewer={reviewer} />
           ) : template.failed ? (
@@ -370,6 +389,10 @@ export function PlanStep({
 
 /** Each business type's chip leads with its icon, chosen or not (the chip darkens when chosen). */
 const BUSINESS_ICONS: Record<BusinessType, IconName> = {
+  agentic_desk: "bolt",
+  uniswap_hooks: "repeat",
+  btc_x402: "diagram",
+  hedera_treasury: "lock",
   agency: "bulb",
   store: "archiveBox",
   clinic: "calendar",

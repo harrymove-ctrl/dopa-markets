@@ -962,7 +962,7 @@ export const en = {
     yourCompany: "your company",
     /** The first question (ADR 0159): who the workspace is for. "For me" makes a personal one at once. */
     purpose: {
-      title: "What will you use agentes.chat for?",
+      title: "What will you use Dopa for?",
       lead: "You can change this later, nothing is lost.",
       personal: "For me",
       personalText: "Agents that look after your day.",
@@ -17855,6 +17855,10 @@ export const en = {
       templatesPersonal: "See ready agents",
     },
     business: {
+      agentic_desk: "Autonomous Market Desk",
+      uniswap_hooks: "Uniswap v4 & Liquidity",
+      btc_x402: "BTC x402 Signal Desk",
+      hedera_treasury: "Hedera Agent Treasury",
       agency: "Agency",
       store: "Online store",
       clinic: "Clinic or practice",
@@ -18115,6 +18119,26 @@ export const en = {
       sub: "Clients, invoices and calendar",
       desc: "For freelancers who look after their own clients and money.",
     },
+    agentic_desk: {
+      name: "Autonomous Market Desk",
+      sub: "Uniswap v4, ENS ERC-8004, Tachi x402 and Hedera",
+      desc: "Full 4-track ETHGlobal Agentic Markets desk with ENS policy caps, x402 orderflow, guarded swaps, and self-sustaining Hedera treasury.",
+    },
+    uniswap_hooks: {
+      name: "Uniswap v4 & Liquidity Desk",
+      sub: "DopaRiskGuardHook, LP ranges and slippage caps",
+      desc: "Executes Uniswap v4 swaps and concentrated liquidity under strict stop-loss and ENS slippage hooks.",
+    },
+    btc_x402: {
+      name: "Tachi BTC x402 Signal Desk",
+      sub: "HTTP 402 pay-per-signal orderflow and routing",
+      desc: "Purchases live SatVM BTC orderflow via HTTP 402 challenges and stages risk-checked trades.",
+    },
+    hedera_treasury: {
+      name: "Hedera Self-Sustaining Treasury",
+      sub: "HTS fees, compute runway and HCS receipts",
+      desc: "Collects counterparty fees on Hedera, pays agent compute, and anchors ML-DSA-65 receipts on HCS.",
+    },
     agency: {
       name: "Marketing agency",
       sub: "Content, ads and customer service",
@@ -18160,6 +18184,41 @@ export const en = {
       },
     },
     agents: {
+      dex: {
+        role: "Uniswap v4 Execution",
+        line: "Quotes pools, enforces DopaRiskGuardHook stop-loss binding, and stages swaps within ENS notional caps.",
+        routine: "Audit Uniswap v4 pool depth and active hook slippage bounds",
+        task: "Quote and risk-check a Uniswap v4 swap for:",
+        hello: "Ready in #uniswap-v4. Send a pair and notional and I'll verify the hook guardrails.",
+      },
+      guard: {
+        role: "ENS ERC-8004 Policy",
+        line: "Reads agent ENS text records, blocks oversized trades, and verifies daily drawdown limits before settlement.",
+        routine: "Verify ENS ERC-8004 text records and daily drawdown caps",
+        task: "Check ENS policy compliance for this proposed trade:",
+        hello: "Monitoring #ens-policy. Nothing settles above your ENS auto-approve cap without sign-off.",
+      },
+      vault: {
+        role: "Hedera HTS/HCS Treasury",
+        line: "Tracks earned counterparty fees vs. compute spend, preserves runway, and anchors ML-DSA-65 receipts to HCS.",
+        routine: "Report Hedera net margin, compute runway, and latest HCS receipt sequence",
+        task: "Reconcile Hedera treasury fees and compute runway for:",
+        hello: "Treasury live in #hedera-treasury. Every settlement gets an ML-DSA-65 receipt on HCS.",
+      },
+      scout: {
+        role: "Tachi BTC x402 Scout",
+        line: "Hits /api/markets/x402/signal, settles 250-sat HTTP 402 challenges on SatVM, and routes high-conviction orderflow.",
+        routine: "Scan Tachi BTC x402 orderflow signals and log sat settlement cost",
+        task: "Request and evaluate a live Tachi BTC x402 signal for:",
+        hello: "Watching #btc-x402. I'll pay 250-sat challenges only when signal edge clears policy.",
+      },
+      maker: {
+        role: "Pool Liquidity & Range",
+        line: "Monitors concentrated LP bounds, flags out-of-range exposure, and stages rebalances through the risk hook.",
+        routine: "Check LP range utilization and rebalance triggers across active pools",
+        task: "Analyze Uniswap v4 LP range utilization for:",
+        hello: "Online in #liquidity-ops. I'll flag out-of-range pools and draft guarded rebalances.",
+      },
       iara: {
         role: "Customer service",
         line: "Answers customers on WhatsApp and email. Calls you when she doesn't know.",
@@ -18272,6 +18331,11 @@ export const en = {
       },
     },
     channels: {
+      dex: "uniswap-v4",
+      guard: "ens-policy",
+      vault: "hedera-treasury",
+      scout: "btc-x402",
+      maker: "liquidity-ops",
       iara: "support",
       caio: "billing",
       ada: "eng",
@@ -18282,6 +18346,22 @@ export const en = {
       bia: "support",
     },
     skills: {
+      hookGuard: {
+        name: "Uniswap v4 Hook Guard",
+        line: "enforces stop-loss proof and slippage ceiling before every swap",
+      },
+      ensPolicy: {
+        name: "ENS ERC-8004 Policy Caps",
+        line: "reads max notional, auto-approve cap, and drawdown from ENS text records",
+      },
+      hederaAudit: {
+        name: "Hedera HCS Receipt Ledger",
+        line: "anchors ML-DSA-65 signed execution receipts and tracks compute runway",
+      },
+      x402Flow: {
+        name: "Tachi BTC HTTP x402 Gate",
+        line: "settles 250-sat HTTP 402 challenges before consuming live BTC orderflow",
+      },
       voice: {
         name: "Tone of voice",
         line: "how the company talks to customers",
@@ -18308,6 +18388,8 @@ export const en = {
       },
     },
     approvals: "What goes out to customers waits for your approval. You can let it go later, once you trust them.",
+    approvalsMarket:
+      "Swaps above the ENS auto-approve cap or missing a stop-loss wait for your approval. Small x402 signal fees settle automatically.",
     approvalsPersonal:
       "Anything sent, paid or booked in your name waits for your approval. You can let it go later, once you trust them.",
   },
@@ -18317,7 +18399,7 @@ export const en = {
       /** Drawn large over the sky: the word itself, in capitals. */
       word: "BETA",
       title: "You're early. We're glad.",
-      text: "agentes.chat is in beta: you can already do real work with it, and we're still polishing.",
+      text: "Dopa is in beta: you can already run live autonomous market desks, and we're still polishing.",
       weekly: {
         title: "It gets better every week",
         text: "New things and fixes come out all the time.",

@@ -17939,6 +17939,10 @@ export const ptBR = {
       templatesPersonal: "Ver agentes prontos",
     },
     business: {
+      agentic_desk: "Mesa Autônoma de Mercados",
+      uniswap_hooks: "Uniswap v4 e Liquidez",
+      btc_x402: "Sinais BTC x402",
+      hedera_treasury: "Tesouraria Hedera",
       agency: "Agência",
       store: "Loja online",
       clinic: "Clínica ou consultório",
@@ -18188,6 +18192,26 @@ export const ptBR = {
       sub: "Clientes, cobranças e agenda",
       desc: "Para quem trabalha por conta e cuida dos próprios clientes e do próprio dinheiro.",
     },
+    agentic_desk: {
+      name: "Mesa Autônoma de Mercados",
+      sub: "Uniswap v4, ENS ERC-8004, Tachi x402 e Hedera",
+      desc: "Mesa completa para o ETHGlobal Agentic Markets com limites ENS, fluxo x402, swaps protegidos e tesouraria Hedera.",
+    },
+    uniswap_hooks: {
+      name: "Mesa Uniswap v4 e Liquidez",
+      sub: "DopaRiskGuardHook, faixas LP e limite de slippage",
+      desc: "Executa swaps na Uniswap v4 e liquidez concentrada com stop-loss e limites de slippage via ENS.",
+    },
+    btc_x402: {
+      name: "Mesa de Sinais Tachi BTC x402",
+      sub: "Fluxo HTTP 402 pago por sinal e roteamento",
+      desc: "Compra sinais de fluxo BTC na SatVM via HTTP 402 e prepara operações checadas por risco.",
+    },
+    hedera_treasury: {
+      name: "Tesouraria Autossustentável Hedera",
+      sub: "Taxas HTS, fôlego de compute e recibos HCS",
+      desc: "Recebe taxas na Hedera, paga o compute dos agentes e ancora recibos ML-DSA-65 no HCS.",
+    },
     agency: {
       name: "Agência de marketing",
       sub: "Conteúdo, anúncios e atendimento",
@@ -18233,6 +18257,41 @@ export const ptBR = {
       },
     },
     agents: {
+      dex: {
+        role: "Execução Uniswap v4",
+        line: "Cotação de pools, stop-loss no DopaRiskGuardHook e swaps dentro dos limites ENS.",
+        routine: "Auditar liquidez na Uniswap v4 e limites de slippage do hook",
+        task: "Cotar e validar risco de um swap na Uniswap v4 para:",
+        hello: "Pronta em #uniswap-v4. Mande o par e o valor que eu verifico os guardrails do hook.",
+      },
+      guard: {
+        role: "Política ENS ERC-8004",
+        line: "Lê registros ENS do agente, bloqueia ordens acima do limite e checa o drawdown diário.",
+        routine: "Verificar registros ENS ERC-8004 e limites diários de drawdown",
+        task: "Checar conformidade ENS para esta operação:",
+        hello: "Monitorando #ens-policy. Nada passa acima do teto automático da ENS sem sua aprovação.",
+      },
+      vault: {
+        role: "Tesouraria Hedera HTS/HCS",
+        line: "Acompanha taxas ganhas contra gasto em compute e ancora recibos ML-DSA-65 no HCS.",
+        routine: "Relatar margem líquida na Hedera, fôlego e último recibo HCS",
+        task: "Conciliar taxas e fôlego da tesouraria Hedera para:",
+        hello: "Tesouraria ativa em #hedera-treasury. Cada liquidação recebe um recibo ML-DSA-65 no HCS.",
+      },
+      scout: {
+        role: "Olheiro Tachi BTC x402",
+        line: "Consulta /api/markets/x402/signal, paga desafios de 250 sats na SatVM e roteia fluxo.",
+        routine: "Varrer sinais Tachi BTC x402 e registrar o custo em sats",
+        task: "Solicitar e avaliar um sinal Tachi BTC x402 para:",
+        hello: "De olho em #btc-x402. Só pago desafios de 250 sats quando o sinal passa pela política.",
+      },
+      maker: {
+        role: "Liquidez e Faixas de Pool",
+        line: "Monitora faixas de liquidez concentrada e prepara rebalanceamentos pelo hook de risco.",
+        routine: "Checar uso das faixas LP e gatilhos de rebalanceamento nos pools ativos",
+        task: "Analisar o uso da faixa LP na Uniswap v4 para:",
+        hello: "Online em #liquidity-ops. Aviso quando algum pool sair da faixa e preparo o rebalance.",
+      },
       iara: {
         role: "Atendimento",
         line: "Responde os clientes no WhatsApp e no e-mail. Chama você quando não sabe.",
@@ -18345,6 +18404,11 @@ export const ptBR = {
       },
     },
     channels: {
+      dex: "uniswap-v4",
+      guard: "ens-policy",
+      vault: "hedera-treasury",
+      scout: "btc-x402",
+      maker: "liquidity-ops",
       iara: "atendimento",
       caio: "financeiro",
       ada: "eng",
@@ -18355,6 +18419,22 @@ export const ptBR = {
       bia: "atendimento",
     },
     skills: {
+      hookGuard: {
+        name: "Guarda do Hook Uniswap v4",
+        line: "exige prova de stop-loss e teto de slippage antes de cada swap",
+      },
+      ensPolicy: {
+        name: "Limites ENS ERC-8004",
+        line: "lê limite máximo, teto automático e drawdown nos registros ENS",
+      },
+      hederaAudit: {
+        name: "Livro de Recibos Hedera HCS",
+        line: "ancora recibos assinados com ML-DSA-65 e acompanha o compute",
+      },
+      x402Flow: {
+        name: "Portal HTTP x402 Tachi BTC",
+        line: "liquida desafios de 250 sats via HTTP 402 antes de ler o fluxo BTC",
+      },
       voice: {
         name: "Tom de voz",
         line: "como a empresa fala com os clientes",
@@ -18381,6 +18461,8 @@ export const ptBR = {
       },
     },
     approvals: "O que sai para os clientes espera a sua aprovação. Dá para liberar depois, quando você confiar neles.",
+    approvalsMarket:
+      "Swaps acima do limite automático na ENS ou sem stop-loss esperam a sua aprovação. Taxas pequenas x402 liquidam automaticamente.",
     approvalsPersonal:
       "O que for enviado, pago ou reservado em seu nome espera a sua aprovação. Dá para liberar depois, quando você confiar neles.",
   },

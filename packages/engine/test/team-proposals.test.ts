@@ -9,6 +9,7 @@ import {
   createToolGateway,
   denyTeam,
   listTeamTemplates,
+  isTeamTemplate,
   NEW_AGENT_DEFAULTS,
   OFFER_ANSWERS_TOOL,
   OFFER_INVITES_TOOL,
@@ -571,5 +572,42 @@ describe("team templates", () => {
     const used = await useTeamTemplate({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, "health", "en");
     expect(used).toMatchObject({ state: "created", error: null });
     expect((await cardOf(f, used.messageId)).params.agents.map((a) => a.name)).toEqual(["Léo", "Mel"]);
+  });
+
+  test("ETHGlobal Agentic Markets templates appear first and provision 4-track desk", async () => {
+    f = await setup({ rightHand: true });
+    const list = await listTeamTemplates({ db: f.db }, f.owner.id, f.org.id, "en");
+    expect(list.slice(0, 4).map((t) => t.id)).toEqual([
+      "agentic_desk",
+      "uniswap_hooks",
+      "btc_x402",
+      "hedera_treasury",
+    ]);
+    const desk = list[0];
+    expect(desk?.name).toBe("Autonomous Market Desk");
+    expect(desk?.team.agents.map((a) => [a.name, a.channel])).toEqual([
+      ["Ada", "uniswap-v4"],
+      ["Theo", "ens-policy"],
+      ["Lia", "hedera-treasury"],
+      ["Astra", "btc-x402"],
+    ]);
+    expect(desk?.team.skills.map((s) => s.title)).toEqual([
+      "Uniswap v4 Hook Guard",
+      "ENS ERC-8004 Policy Caps",
+      "Hedera HCS Receipt Ledger",
+      "Tachi BTC HTTP x402 Gate",
+    ]);
+
+    const used = await useTeamTemplate({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, "agentic_desk", "en");
+    expect(used).toMatchObject({ state: "created", error: null });
+    const card = await cardOf(f, used.messageId);
+    expect(card.created?.agentIds).toHaveLength(4);
+    expect(card.created?.channelIds).toHaveLength(4);
+    expect(card.created?.skillIds).toHaveLength(4);
+
+    // Failure path: unauthorized member cannot apply templates and unknown template IDs fail validation.
+    const member = await addMember(f.db, f.org.id, "member");
+    await expect(useTeamTemplate({ db: f.db, pubsub: f.pubsub }, member.id, f.org.id, "agentic_desk", "en")).rejects.toThrow();
+    expect(isTeamTemplate("unknown_market_template")).toBe(false);
   });
 });

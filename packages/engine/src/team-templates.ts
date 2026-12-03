@@ -26,11 +26,22 @@ import {
 import { isPersonalWorkspace } from "./workspace-mode";
 
 /**
- * "See team templates" (ADR 0137 §10): six business types, each a team of the same few agents, kept in code with its
- * words in `@agenteschat/i18n` (`teamTemplates.*`, every language). "Create the team" makes it at once, as the right
- * hand's team card in its created state.
+ * "See team templates" (ADR 0137 §10): ETHGlobal Agentic Markets desks plus six business types, each a team of agents
+ * kept in code with its words in `@agenteschat/i18n` (`teamTemplates.*`, every language). "Create the team" makes it
+ * at once, as the right hand's team card in its created state.
  */
-export const BUSINESS_TEMPLATES = ["agency", "store", "clinic", "software", "support", "services"] as const;
+export const BUSINESS_TEMPLATES = [
+  "agentic_desk",
+  "uniswap_hooks",
+  "btc_x402",
+  "hedera_treasury",
+  "agency",
+  "store",
+  "clinic",
+  "software",
+  "support",
+  "services",
+] as const;
 /**
  * A personal workspace's templates (ADR 0159): areas of one person's life, each a few agents that work in their DM with
  * the person, so they make no channel.
@@ -41,14 +52,68 @@ export const TEAM_TEMPLATES = [...BUSINESS_TEMPLATES, ...PERSONAL_TEMPLATES] as 
 export type TeamTemplateId = (typeof TEAM_TEMPLATES)[number];
 export const isTeamTemplate = (v: unknown): v is TeamTemplateId => TEAM_TEMPLATES.includes(v as TeamTemplateId);
 const isPersonalTemplate = (id: TeamTemplateId) => (PERSONAL_TEMPLATES as readonly string[]).includes(id);
+const MARKET_TEMPLATES = new Set<TeamTemplateId>(["agentic_desk", "uniswap_hooks", "btc_x402", "hedera_treasury"]);
 
-type BusinessMember = "iara" | "caio" | "ada" | "lia" | "theo" | "nina" | "otto" | "bia";
+type BusinessMember =
+  | "dex"
+  | "guard"
+  | "vault"
+  | "scout"
+  | "maker"
+  | "iara"
+  | "caio"
+  | "ada"
+  | "lia"
+  | "theo"
+  | "nina"
+  | "otto"
+  | "bia";
 type PersonalMember = "clara" | "duda" | "leo" | "mel" | "gabi" | "lu" | "rosa" | "vic" | "rui";
 type Member = BusinessMember | PersonalMember;
-type SkillKey = "voice" | "dunning" | "answers" | "proposal" | "schedule" | "review";
+type SkillKey =
+  | "hookGuard"
+  | "ensPolicy"
+  | "hederaAudit"
+  | "x402Flow"
+  | "voice"
+  | "dunning"
+  | "answers"
+  | "proposal"
+  | "schedule"
+  | "review";
 
 /** Each agent of the templates: its fixed name and look, its routine's schedule (cron, read as a rule) and skill. */
 const MEMBERS: Record<Member, { name: string; look: AgentAppearance; cron: string; skill: SkillKey | null }> = {
+  dex: {
+    name: "Ada",
+    look: { color: "indigo", eyes: "wide", accessory: "headphones" },
+    cron: "0 9 * * *",
+    skill: "hookGuard",
+  },
+  guard: {
+    name: "Theo",
+    look: { color: "amber", eyes: "round", accessory: "cap" },
+    cron: "0 8 * * *",
+    skill: "ensPolicy",
+  },
+  vault: {
+    name: "Lia",
+    look: { color: "rose", eyes: "dots", accessory: "bow" },
+    cron: "0 17 * * *",
+    skill: "hederaAudit",
+  },
+  scout: {
+    name: "Astra",
+    look: { color: "green", eyes: "happy", accessory: "antenna" },
+    cron: "0 12 * * *",
+    skill: "x402Flow",
+  },
+  maker: {
+    name: "Milo",
+    look: { color: "teal", eyes: "round", accessory: "headset" },
+    cron: "0 14 * * *",
+    skill: "hookGuard",
+  },
   iara: {
     name: "Iara",
     look: { color: "rose", eyes: "happy", accessory: "flower" },
@@ -157,6 +222,10 @@ const MEMBERS: Record<Member, { name: string; look: AgentAppearance; cron: strin
 };
 
 const TEAMS: Record<TeamTemplateId, Member[]> = {
+  agentic_desk: ["dex", "guard", "vault", "scout"],
+  uniswap_hooks: ["dex", "maker", "guard"],
+  btc_x402: ["scout", "dex", "guard"],
+  hedera_treasury: ["vault", "guard", "scout"],
   agency: ["lia", "theo", "iara"],
   store: ["iara", "otto", "lia"],
   clinic: ["nina", "caio", "iara"],
@@ -219,8 +288,13 @@ function templateInput(id: TeamTemplateId, locale: AppLocale, org: string, taken
     for (let n = 2; blocked.has(name); n++) name = `${base}-${n}`;
     return name;
   };
-  const skillKeys = [...new Set(members.flatMap((m) => (MEMBERS[m].skill ? [MEMBERS[m].skill] : [])))].slice(0, 2);
+  const maxSkills = MARKET_TEMPLATES.has(id) ? 4 : 2;
+  const skillKeys = [...new Set(members.flatMap((m) => (MEMBERS[m].skill ? [MEMBERS[m].skill] : [])))].slice(
+    0,
+    maxSkills,
+  );
   const personal = isPersonalTemplate(id);
+  const market = MARKET_TEMPLATES.has(id);
   return {
     lead: t(personal ? "teamTemplates.leadPersonal" : "teamTemplates.lead"),
     agents: members.map((m) => ({
@@ -244,7 +318,9 @@ function templateInput(id: TeamTemplateId, locale: AppLocale, org: string, taken
       line: t(`teamTemplates.skills.${k}.line`),
       agents: members.filter((m) => MEMBERS[m].skill === k).map((m) => handles.get(m)),
     })),
-    approvals: t(personal ? "teamTemplates.approvalsPersonal" : "teamTemplates.approvals"),
+    approvals: t(
+      personal ? "teamTemplates.approvalsPersonal" : market ? "teamTemplates.approvalsMarket" : "teamTemplates.approvals",
+    ),
     // The right hand's weekly check reports on a team's work: one person's agents don't need it (ADR 0159).
     weekly_check: !personal,
     template: id,
