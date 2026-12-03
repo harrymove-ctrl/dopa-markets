@@ -18,6 +18,7 @@ import {
   WidgetCard,
 } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useDocumentTitle } from "@/lib/desktop";
 import "./landing.css";
@@ -86,6 +87,9 @@ export function LandingPage() {
   const me = useMe();
   const signedIn = Boolean(me.data?.user);
   const firstOrg = me.data?.organizations[0];
+  const barRef = useRef<HTMLElement>(null);
+  const copyRef = useRef<HTMLDivElement>(null);
+  const stickerRef = useRef<HTMLDivElement>(null);
   useDocumentTitle("dopa · Autonomous Agentic Markets With Verifiable Guardrails");
 
   return (
@@ -96,17 +100,19 @@ export function LandingPage() {
           options={{
             pixel: 4,
             palette: SKY_TONES,
-            sprites: { area: 1400, max: 22 },
-            base: (u, v, t) => 0.85 - 0.32 * u - 0.4 * v + 0.06 * Math.sin(u * 4 + t * 0.25),
+            sprites: { area: 1400, max: 20 },
+            calm: () => [copyRef.current],
+            clear: () => [barRef.current, copyRef.current, stickerRef.current],
+            base: (u, v, t) => 0.92 - 0.34 * u - 0.42 * v + 0.04 * Math.sin(u * 4 + t * 0.25),
             blobs: (t) => [
               [0.2 + 0.05 * Math.sin(t * 0.21), 0.25 + 0.05 * Math.cos(t * 0.17), 0.12, 0.14],
-              [0.82 + 0.04 * Math.cos(t * 0.15), 0.78, 0.14, -0.22],
+              [0.82 + 0.04 * Math.cos(t * 0.15), 0.85, 0.14, -0.22],
             ],
           }}
         />
-        <header className="lp__bar">
+        <header className="lp__bar" ref={barRef}>
           <Link to="/landing" className="lp__brand" aria-label="Dopa Home">
-            <Logo size={24} name="dopa" variant="expanded" mono />
+            <Logo size={24} name="dopa" variant="expanded" />
           </Link>
           <nav className="lp__nav" aria-label="Primary navigation">
             <a href="#workspace-steps" className="lp__nav-link">
@@ -122,21 +128,21 @@ export function LandingPage() {
           <div className="lp__bar-cta">
             {signedIn && firstOrg ? (
               <>
-                <Button size="sm" variant="default" className="lp__hero-btn-ghost" asChild>
+                <Button size="sm" variant="default" asChild>
                   <Link to="/org/$orgId/home" params={{ orgId: firstOrg.id }}>
                     Open Home
                   </Link>
                 </Button>
-                <Button size="sm" variant="primary" className="lp__hero-btn-primary" asChild>
+                <Button size="sm" variant="primary" asChild>
                   <Link to="/onboarding">Create Workspace</Link>
                 </Button>
               </>
             ) : (
               <>
-                <Button size="sm" variant="default" className="lp__hero-btn-ghost" asChild>
+                <Button size="sm" variant="default" asChild>
                   <Link to="/login">Sign in</Link>
                 </Button>
-                <Button size="sm" variant="primary" className="lp__hero-btn-primary" asChild>
+                <Button size="sm" variant="primary" asChild>
                   <Link to="/onboarding">Create Workspace</Link>
                 </Button>
               </>
@@ -145,7 +151,7 @@ export function LandingPage() {
         </header>
 
         <section className="lp__hero">
-          <div className="lp__hero-copy">
+          <div className="lp__hero-copy" ref={copyRef}>
             <span className="lp__pill">
               <Icon name="shield" size={14} />
               ETHGlobal Agentic Markets · 4 Stacked Tracks
@@ -156,26 +162,26 @@ export function LandingPage() {
               execution hooks, Tachi BTC x402 payments, and self-sustaining Hedera treasuries.
             </p>
             <div className="lp__actions">
-              <Button size="lg" variant="primary" icon="plus" className="lp__hero-btn-primary" asChild>
+              <Button size="lg" variant="primary" icon="plus" asChild>
                 <Link to="/onboarding" data-testid="landing-create-workspace-btn">
                   Create Workspace (5 Steps)
                 </Link>
               </Button>
               {signedIn && firstOrg ? (
-                <Button size="lg" variant="default" icon="chart" className="lp__hero-btn-ghost" asChild>
+                <Button size="lg" variant="default" icon="chart" asChild>
                   <Link to="/org/$orgId/markets" params={{ orgId: firstOrg.id }}>
                     Open Market Desk
                   </Link>
                 </Button>
               ) : (
-                <Button size="lg" variant="default" icon="arrowRight" className="lp__hero-btn-ghost" asChild>
+                <Button size="lg" variant="default" icon="arrowRight" asChild>
                   <Link to="/login">Enter Demo Workspace</Link>
                 </Button>
               )}
             </div>
           </div>
 
-          <div className="lp__sticker-wrap" aria-hidden="true">
+          <div className="lp__sticker-wrap" ref={stickerRef} aria-hidden="true">
             <AgentSticker appearance={RIGHT_HAND_DEFAULT.appearance} mood="wave" size={108} />
             <span className="lp__sticker-caption">Lodi · Onboarding Guide</span>
           </div>
