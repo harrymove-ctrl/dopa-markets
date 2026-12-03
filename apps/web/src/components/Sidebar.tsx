@@ -618,7 +618,7 @@ export function Sidebar() {
           >
             <Icon name="chart" />
             <span className="sidebar__item-label">Markets</span>
-            <CountChip className="sidebar__count">4 tracks</CountChip>
+            {!rail && <CountChip className="sidebar__count">4 tracks</CountChip>}
           </Link>
           <Link
             to="/org/$orgId/staff"
@@ -629,7 +629,7 @@ export function Sidebar() {
           >
             <Icon name="computerMac" />
             <span className="sidebar__item-label">AI Staff</span>
-            <CountChip className="sidebar__count">24/7</CountChip>
+            {!rail && <CountChip className="sidebar__count">24/7</CountChip>}
           </Link>
           <Link
             to="/onboarding"
@@ -639,7 +639,7 @@ export function Sidebar() {
           >
             <Icon name="plus" />
             <span className="sidebar__item-label">New Workspace</span>
-            <CountChip className="sidebar__count">5 steps</CountChip>
+            {!rail && <CountChip className="sidebar__count">5 steps</CountChip>}
           </Link>
           <Link
             to="/landing"
@@ -659,7 +659,7 @@ export function Sidebar() {
           >
             <Icon name="bulb" />
             <span className="sidebar__item-label">Product Tour</span>
-            <CountChip className="sidebar__count">4 steps</CountChip>
+            {!rail && <CountChip className="sidebar__count">4 steps</CountChip>}
           </button>
           <Link
             to="/updates"
@@ -669,7 +669,7 @@ export function Sidebar() {
           >
             <Icon name="bulb" />
             <span className="sidebar__item-label">Updates</span>
-            <CountChip className="sidebar__count">v0.4</CountChip>
+            {!rail && <CountChip className="sidebar__count">v0.4</CountChip>}
           </Link>
           <button
             type="button"

@@ -29,7 +29,7 @@ import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { dayPart } from "@agenteschat/client/lib/welcome";
 import { WORKING_POLL_MS, type WorkItem, workByAgent, workingNow } from "@agenteschat/client/lib/working";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
-import { Button, Card, Composer, EmptyState, GroupHeading, Icon, PageHeader, Select, StepTrack } from "@agenteschat/ui";
+import { Button, Card, Composer, EmptyState, GroupHeading, Icon, PageHeader, Select } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -96,6 +96,56 @@ export function HomePage() {
   // The right hand's first-run checklist (ADR 0155 §6), while a row is left: one line back to it, never a second list.
   const lodi = dir.agents.find(isRightHand);
   const firstRun = useFirstRun(lodi);
+  const aiStatus = useAiStatus(org.id);
+  const aiReady = aiStatus.data?.any === true;
+  const setupSteps = [
+    {
+      key: "purpose",
+      num: "01",
+      label: "Template",
+      sub: "ETHGlobal ready",
+      state: "done" as const,
+      to: "/onboarding" as const,
+      params: undefined,
+    },
+    {
+      key: "desk",
+      num: "02",
+      label: "ENSv2 Desk",
+      sub: "Subnames & hooks",
+      state: "done" as const,
+      to: "/org/$orgId/markets" as const,
+      params: { orgId: org.id },
+    },
+    {
+      key: "team",
+      num: "03",
+      label: "Team Roster",
+      sub: `${dir.agents.length} ${dir.agents.length === 1 ? "agent" : "agents"} live`,
+      state: (dir.agents.length > 0 ? "done" : "now") as "done" | "now",
+      to: "/org/$orgId/team" as const,
+      params: { orgId: org.id },
+    },
+    {
+      key: "ai",
+      num: "04",
+      label: "AI & ZRoute",
+      sub: aiReady ? "Provider active" : "Connect API key",
+      state: (aiReady ? "done" : "now") as "done" | "now",
+      to: "/org/$orgId/settings/$section" as const,
+      params: { orgId: org.id, section: "usage" as const },
+    },
+    {
+      key: "invite",
+      num: "05",
+      label: "Invite Team",
+      sub: `${dir.members.length} ${dir.members.length === 1 ? "member" : "members"}`,
+      state: (dir.members.length > 1 ? "done" : aiReady ? "now" : "after") as "done" | "now" | "after",
+      to: "/org/$orgId/settings/$section" as const,
+      params: { orgId: org.id, section: "members" as const },
+    },
+  ];
+  const setupDoneCount = setupSteps.filter((s) => s.state === "done").length;
   const showSteps = firstRun.ready && firstRun.state === "open";
   const loaded = waitingList.isSuccess && inbox.isSuccess && missionList.isSuccess && !runs.isLoading;
   const calm = loaded && !showSteps && waitingCount === 0 && working.length === 0 && done.length === 0;
@@ -143,50 +193,83 @@ export function HomePage() {
       {askable.length > 0 && !org.deletion && <AskAgent agents={askable} composer={composer} />}
 
       {!org.deletion && (
-        <section className="home-sec home-setup" aria-label="Workspace onboarding and landing launchpad" data-testid="home-onboarding-launchpad">
+        <section
+          className="home-sec home-setup"
+          aria-label="Workspace onboarding and landing launchpad"
+          data-testid="home-onboarding-launchpad"
+        >
           <GroupHeading
-            title="Onboarding & Workspace Setup"
-            count="5 steps"
+            title="Workspace Setup"
+            count={`${setupDoneCount}/5 ready`}
             aside={
               <Link className="home-sec__more" to="/landing" data-testid="home-landing-link">
                 Landing Page
               </Link>
             }
           />
-          <Card padded className="home-setup__card">
-            <StepTrack
-              steps={[
-                { key: "purpose", icon: "agent", label: "01 Purpose", state: "done" },
-                { key: "name", icon: "home", label: "02 Name & Zone", state: "done" },
-                { key: "team", icon: "members", label: "03 Team Roster", state: "done" },
-                { key: "ai", icon: "bolt", label: "04 AI & Guardrails", state: "now" },
-                { key: "launch", icon: "check", label: "05 Invite & Open", state: "after" },
-              ]}
-            />
-            <div className="home-setup__actions">
-              <Button size="sm" variant="primary" icon="plus" asChild>
-                <Link to="/onboarding" data-testid="home-create-workspace-btn">
-                  Create New Workspace
-                </Link>
-              </Button>
-              <Button size="sm" variant="default" icon="globe" asChild>
-                <Link to="/landing" data-testid="home-open-landing-btn">
-                  Open Landing Page
-                </Link>
-              </Button>
-              <Button size="sm" variant="default" icon="agent" asChild>
-                <Link to="/org/$orgId/agents/new" params={{ orgId: org.id }}>
-                  New Market Agent
-                </Link>
-              </Button>
-              {lodi && (
-                <Button size="sm" variant="ghost" icon="message" asChild>
-                  <Link to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId: lodi.id }}>
-                    Lodi Onboarding Checklist
+          <Card className="home-launch">
+            <div className="home-launch__head">
+              <div className="home-launch__lead">
+                {lodi ? (
+                  <Link
+                    className="home-launch__avatar"
+                    to="/org/$orgId/dm/agent/$agentId"
+                    params={{ orgId: org.id, agentId: lodi.id }}
+                    title="Open Lodi onboarding checklist"
+                  >
+                    <AgentAvatar agentId={lodi.id} name={lodi.name} size="md" />
+                  </Link>
+                ) : (
+                  <span className="home-launch__avatar">
+                    <Icon name="agent" size={18} />
+                  </span>
+                )}
+                <div className="home-launch__copy">
+                  <div className="home-launch__title">Launch your market desk</div>
+                  <p className="home-launch__sub">
+                    Manage ENSv2 subnames, ZRoute keys, and autonomous agents for {org.name}.
+                  </p>
+                </div>
+              </div>
+              <div className="home-launch__actions">
+                <Button size="sm" variant="primary" icon="plus" asChild>
+                  <Link to="/onboarding" data-testid="home-create-workspace-btn">
+                    New Workspace
                   </Link>
                 </Button>
-              )}
+                <Button size="sm" variant="default" icon="agent" asChild>
+                  <Link to="/org/$orgId/agents/new" params={{ orgId: org.id }}>
+                    Add Agent
+                  </Link>
+                </Button>
+              </div>
             </div>
+            <nav className="home-launch__steps" aria-label="Workspace setup steps">
+              {setupSteps.map((step) => (
+                <Link
+                  key={step.key}
+                  to={step.to as never}
+                  params={step.params as never}
+                  className="home-launch__step"
+                  data-state={step.state}
+                >
+                  <div className="home-launch__step-top">
+                    <span className="home-launch__num">{step.num}</span>
+                    <span className="home-launch__mark" aria-hidden="true">
+                      {step.state === "done" ? (
+                        <Icon name="check" size={14} />
+                      ) : step.state === "now" ? (
+                        <span className="home-launch__dot" />
+                      ) : (
+                        <Icon name="chevronRight" size={14} />
+                      )}
+                    </span>
+                  </div>
+                  <div className="home-launch__step-title">{step.label}</div>
+                  <div className="home-launch__step-sub">{step.sub}</div>
+                </Link>
+              ))}
+            </nav>
           </Card>
         </section>
       )}
