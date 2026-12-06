@@ -34,6 +34,6 @@ bun --env-file=.env apps/server/src/main.ts
 2. Open **Markets** (`/org/<orgId>/markets`) in the left sidebar and switch between `Uniswap v4 Hook`, `ENS ERC-8004 Policy`, `Hedera Treasury`, and `Tachi BTC x402`.
 3. Under `ENS ERC-8004 Policy`, inspect `EAC Permissions`, `ENSIP 25/26/28/31`, `Live Resolver`, and click **Run Closed Loop** to see end-to-end EAC verification, Uniswap execution + warrant staging, Hedera fee accounting, and automated pruning into `evo.dopa.eth`.
 
-## 4. Continuity Disclosure
+## 4. Open-Source Boilerplate Attribution
 
-All `@agenteschat/ui` design primitives (`PixelSky`, `AgentSticker`, `ApprovalCard`, `WidgetCard`, `StepTrack`), workspace chat/channels, and `ML-DSA-65` receipt signing originate from `ErgoAILabs/ErgoBot` (`experiments/zen-poc`). All ENSv2, `ENSIP 25/26/28/31`, 64-bit EAC bitmasks, Uniswap v4 hook invariants, Hedera HTS/HCS accounting, and Market Desk views were built specifically for ETHGlobal Agentic Markets. See [docs/CONTINUITY_DISCLOSURE.md](docs/CONTINUITY_DISCLOSURE.md).
+All `@agenteschat/ui` design boilerplate (`PixelSky`, `AgentSticker`, `ApprovalCard`, `WidgetCard`, `StepTrack`), auth/session scaffolding, and base storage come from the open-source AGPL-3.0 starter shell in `ErgoAILabs/ErgoBot` (`experiments/zen-poc`). Every agentic market module (`apps/server/src/zen/{ensv2.ts,dopa-markets.ts,module.ts}`, `apps/web/src/pages/{DopaEnsPanel.tsx,DopaMarketsPage.tsx}`, `contracts/src/DopaRiskGuardHook.sol`, `scripts/ensv2-register-fleet.mjs`, `scripts/hedera-agent-kit-bridge.mjs`, and `apps/server/src/zen/dopa-markets.test.ts`) was built from scratch during ETHGlobal Agentic Markets. See [docs/CONTINUITY_DISCLOSURE.md](docs/CONTINUITY_DISCLOSURE.md).
