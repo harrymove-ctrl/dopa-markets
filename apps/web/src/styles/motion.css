@@ -1,0 +1,55 @@
+/*
+ * Global web motion craft layer (animations.dev / Emil Kowalski standards).
+ * Extends @agenteschat/ui tokens without duplicating or forking them.
+ * Keyboard-triggered and 100+/day surfaces (⌘K, composer, sidebar nav) remain 0ms instant.
+ */
+:root {
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-press: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-in-out-soft: cubic-bezier(0.645, 0.045, 0.355, 1);
+}
+
+.ac-btn,
+.wb-pill > button {
+  transition:
+    transform var(--dur-fast) var(--ease-press),
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease,
+    opacity var(--dur-fast) ease;
+}
+
+.ac-btn:active:not(:disabled):not([aria-disabled="true"]),
+.wb-pill > button:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ac-btn:not(:disabled):not([aria-disabled="true"]):hover {
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  }
+  .ac-btn--primary:not(:disabled):not([aria-disabled="true"]):hover {
+    opacity: 0.92;
+  }
+  .wb-pill > button:not(:disabled):not([aria-disabled="true"]):hover {
+    background: var(--plate);
+    color: var(--ink);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ac-btn,
+  .wb-pill > button {
+    transition:
+      background-color var(--dur-fast) ease,
+      border-color var(--dur-fast) ease,
+      color var(--dur-fast) ease,
+      box-shadow var(--dur-fast) ease,
+      opacity var(--dur-fast) ease;
+  }
+  .ac-btn:active:not(:disabled):not([aria-disabled="true"]),
+  .wb-pill > button:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: none;
+  }
+}
