@@ -537,4 +537,73 @@ describe("Dopa ETHGlobal Agentic Markets 4-track integration", () => {
     expect(guestTitles).toContain("ETHGlobal Judge Demo & Live Verification Brief");
     expect(guestTitles).not.toContain("Private Treasury Vault & Deployer Key Rotation");
   });
+
+  test("Closed-loop ENSv2 evolution: EAC -> Uniswap v4 hook -> Hedera treasury -> prune & regrow + guest 403", async () => {
+    const ownerRouter = createRouterForUser(handle.db, keyWrapper, ownerUser);
+    const guestRouter = createRouterForUser(handle.db, keyWrapper, guestUser);
+    const pubRouter = new Hono();
+    zenModule.registerRoutes!(
+      pubRouter as unknown as Parameters<NonNullable<typeof zenModule.registerRoutes>>[0],
+      { db: handle.db, adapters: { keyWrapper } } as unknown as Parameters<NonNullable<typeof zenModule.registerRoutes>>[1],
+    );
+
+    const evolveRes = await ownerRouter.request(`/organizations/${seededOrgId}/zen/markets/ens/evolve`, {
+      method: "POST",
+      headers: { origin: "http://127.0.0.1:8790", "content-type": "application/json" },
+      body: JSON.stringify({ regrowPrefix: "evo" }),
+    });
+    expect(evolveRes.status).toBe(200);
+    const json = (await evolveRes.json()) as {
+      ok: boolean;
+      trace: {
+        actorEns: string;
+        executedSwap: { status: string; notionalUsd: number };
+        stagedWarrant: { status: string; warrantStatus: string; notionalUsd: number };
+        hederaNetDeltaUsd: number;
+        hederaRunwayHours: number;
+        prunedEns: string | null;
+        regrownEns: string;
+      };
+      state: {
+        ensPolicies: Record<
+          string,
+          {
+            status: string;
+            eac: { roleBitmapHex: string; roles: string[] };
+            ensip26: { a2aEndpoint: string; mcpEndpoint: string };
+            ensip28: { ownedAccounts: Array<{ signature: string; verified: boolean }> };
+          }
+        >;
+      };
+    };
+    expect(json.ok).toBe(true);
+    expect(json.trace.executedSwap.status).toBe("executed");
+    expect(json.trace.stagedWarrant.status).toBe("staged_warrant");
+    expect(json.trace.stagedWarrant.warrantStatus).toBe("pending");
+    expect(json.trace.hederaNetDeltaUsd).toBeGreaterThan(0);
+    expect(json.trace.hederaRunwayHours).toBeGreaterThan(0);
+    expect(json.trace.prunedEns).toBeTruthy();
+    if (json.trace.prunedEns) {
+      expect(json.state.ensPolicies[json.trace.prunedEns]?.status).toBe("pruned");
+      expect(json.state.ensPolicies[json.trace.prunedEns]?.eac.roleBitmapHex).toBe("0x0000000000000000");
+    }
+
+    const regrown = json.state.ensPolicies[json.trace.regrownEns];
+    expect(regrown).toBeDefined();
+    expect(regrown!.status).toBe("active");
+    expect(regrown!.eac.roles).toContain("ROLE_EXECUTE_SWAP");
+    expect(regrown!.ensip28.ownedAccounts[0]?.verified).toBe(true);
+
+    const a2aCheck = await pubRouter.request(`/markets/ens/agent/${encodeURIComponent(json.trace.regrownEns)}/a2a`);
+    expect(a2aCheck.status).toBe(200);
+
+    // Failure path: external guest cannot trigger closed-loop evolution
+    const guestDeny = await guestRouter.request(`/organizations/${seededOrgId}/zen/markets/ens/evolve`, {
+      method: "POST",
+      headers: { origin: "http://127.0.0.1:8790", "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(guestDeny.status).toBe(403);
+    expect(((await guestDeny.json()) as { code: string }).code).toBe("FORBIDDEN_GUEST");
+  });
 });

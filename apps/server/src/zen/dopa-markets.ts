@@ -1665,6 +1665,167 @@ export async function syncEnsFromOnchain(
   });
 }
 
+export async function runEnsEvolutionaryLoop(
+  db: Database,
+  input: { orgId: string; actorUserId: string; actorName: string; regrowPrefix?: string },
+) {
+  // 1. Identify highest-fitness active bot with ENSv2 EAC ROLE_EXECUTE_SWAP
+  const initialState = await loadDopaMarketsState(db, input.orgId);
+  const swapCapable = Object.values(initialState.ensPolicies)
+    .filter((p) => p.status === "active" && hasEacRole(p.eac.roleBitmapHex, "ROLE_EXECUTE_SWAP"))
+    .sort((a, b) => b.fitness.score - a.fitness.score);
+  const runner = swapCapable[0];
+  if (!runner) {
+    return {
+      ok: false as const,
+      httpStatus: 422 as const,
+      code: "NO_SWAP_CAPABLE_AGENT",
+      message: "No active ENSv2 agent holds ROLE_EXECUTE_SWAP.",
+    };
+  }
+
+  // 2. Uniswap v4 DopaRiskGuardHook: 1 autonomous swap + 1 Andon staged warrant
+  const autoNotional = Math.max(50, Math.min(220, Math.floor(runner.autoApproveUsd)));
+  const execRes = await evaluateUniswapV4Swap(db, {
+    orgId: input.orgId,
+    agentEns: runner.ensName,
+    pair: "ETH/USDC",
+    notionalUsd: autoNotional,
+    slippageBps: Math.min(12, runner.maxSlippageBps),
+    stopLossBound: true,
+    actorUserId: input.actorUserId,
+    actorName: input.actorName,
+  });
+  if (!execRes.ok || execRes.status !== "executed") {
+    return {
+      ok: false as const,
+      httpStatus: 422 as const,
+      code: execRes.ok ? "EXPECTED_EXECUTED_SWAP" : execRes.code,
+      message: execRes.ok ? "Autonomous swap did not execute inside ENS policy bounds." : execRes.message,
+    };
+  }
+
+  const headroom = runner.maxNotionalUsd - runner.autoApproveUsd;
+  const stagedNotional =
+    headroom > 1
+      ? Math.min(runner.maxNotionalUsd, runner.autoApproveUsd + Math.max(500, Math.floor(headroom / 2)))
+      : runner.autoApproveUsd + 500;
+  const stagedRes = await evaluateUniswapV4Swap(db, {
+    orgId: input.orgId,
+    agentEns: runner.ensName,
+    pair: "ETH/USDC",
+    notionalUsd: stagedNotional,
+    slippageBps: Math.min(15, runner.maxSlippageBps),
+    stopLossBound: true,
+    actorUserId: input.actorUserId,
+    actorName: input.actorName,
+  });
+  if (!stagedRes.ok || stagedRes.status !== "staged_warrant") {
+    return {
+      ok: false as const,
+      httpStatus: 422 as const,
+      code: stagedRes.ok ? "EXPECTED_STAGED_WARRANT" : stagedRes.code,
+      message: stagedRes.ok ? "High-notional swap did not trigger Hold-to-Approve warrant." : stagedRes.message,
+    };
+  }
+
+  // 3. Hedera HTS/HCS Self-Sustaining Treasury: credit fee and deduct compute
+  await recordHederaTreasuryTx(db, {
+    orgId: input.orgId,
+    kind: "fee",
+    amountUsd: 24.5,
+    memo: `Uniswap v4 swap fee earned by ${runner.ensName}`,
+    actorUserId: input.actorUserId,
+    actorName: input.actorName,
+  });
+  const computeRes = await recordHederaTreasuryTx(db, {
+    orgId: input.orgId,
+    kind: "compute",
+    amountUsd: 4.0,
+    memo: `Autonomous inference & RPC compute for ${runner.ensName}`,
+    actorUserId: input.actorUserId,
+    actorName: input.actorName,
+  });
+
+  // 4. Evolutionary Prune Weakest + Regrow Fresh Replacement Subname
+  const pruneRes = await pruneEnsFleetAgent(db, {
+    orgId: input.orgId,
+    mode: "weakest",
+    actorUserId: input.actorUserId,
+    actorName: input.actorName,
+  });
+
+  const postPruneState = await loadDopaMarketsState(db, input.orgId);
+  const rawPrefix = (input.regrowPrefix ?? "evo").trim().toLowerCase().replace(/[^a-z0-9-]/g, "") || "evo";
+  let idx = 1;
+  while (postPruneState.ensPolicies[`${rawPrefix}${idx}.${postPruneState.ensNamespace.parentDomain}`]) {
+    idx += 1;
+  }
+  const freshLabel = `${rawPrefix}${idx}`;
+  const spawnRes = await spawnEnsFleetAgent(db, {
+    orgId: input.orgId,
+    label: freshLabel,
+    role: "Evolved ENSv2 Swap Executor",
+    roles: ["ROLE_SET_TEXT", "ROLE_EXECUTE_SWAP"],
+    autoApproveUsd: 450,
+    maxNotionalUsd: 4500,
+    maxSlippageBps: 30,
+    maxDailyDrawdownPct: 3,
+    actorUserId: input.actorUserId,
+    actorName: input.actorName,
+  });
+  if (!spawnRes.ok) {
+    return spawnRes;
+  }
+
+  await ensureActorIdentity(db, input.orgId, input.actorUserId, "person", input.actorName, "Fleet Commander");
+  const loopReceipt = await appendZenReceipt(db, {
+    orgId: input.orgId,
+    actorId: input.actorUserId,
+    actorKind: "person",
+    actionType: "dopa.ens_evolution_cycle",
+    epicRef: "ETHG-ENS",
+    targetRef: spawnRes.policy.ensName,
+    summary: `Closed loop: ${runner.ensName} EAC -> Uniswap v4 (1 exec, 1 staged) -> Hedera +$20.50 -> pruned ${pruneRes.ok ? pruneRes.pruned.ensName : "none"} -> regrew ${spawnRes.policy.ensName}`,
+    payload: {
+      actorEns: runner.ensName,
+      executedSwapId: execRes.swap.id,
+      stagedWarrantId: stagedRes.warrant.id,
+      hederaRunwayHours: computeRes.state.hedera.runwayHours,
+      prunedEns: pruneRes.ok ? pruneRes.pruned.ensName : null,
+      regrownEns: spawnRes.policy.ensName,
+    },
+  });
+  const verification = await verifyZenLedger(db, input.orgId);
+
+  return {
+    ok: true as const,
+    receiptId: loopReceipt.receiptId,
+    trace: {
+      actorEns: runner.ensName,
+      executedSwap: {
+        id: execRes.swap.id,
+        status: execRes.status,
+        notionalUsd: execRes.swap.notionalUsd,
+        receiptId: execRes.receiptId,
+      },
+      stagedWarrant: {
+        id: stagedRes.warrant.id,
+        status: stagedRes.status,
+        warrantStatus: stagedRes.warrant.status,
+        notionalUsd: stagedRes.warrant.notionalUsd,
+        receiptId: stagedRes.receiptId,
+      },
+      hederaNetDeltaUsd: 20.5,
+      hederaRunwayHours: spawnRes.state.hedera.runwayHours,
+      prunedEns: pruneRes.ok ? pruneRes.pruned.ensName : null,
+      regrownEns: spawnRes.policy.ensName,
+    },
+    state: spawnRes.state,
+    verification,
+  };
+}
+
 export async function lookupEnsAgentProfile(db: Database | undefined, ensName: string, orgId?: string) {
   if (!db) return null;
   await ensureDopaMarketTables(db);
@@ -1962,6 +2123,40 @@ export function registerDopaMarketAppRoutes(
       .parse(raw);
     const res = await syncEnsFromOnchain(deps.db, { orgId, ...parsed, actorUserId: user.id, actorName: user.name });
     if (!res.ok) return c.json(res, res.httpStatus);
+    return c.json(res);
+  });
+
+  app.post("/organizations/:orgId/zen/markets/ens/evolve", async (c) => {
+    const orgId = c.req.param("orgId");
+    const user = c.get("user");
+    if (!(await ensureNonGuest(deps.db, user.id, orgId))) {
+      return c.json(
+        {
+          ok: false,
+          code: "FORBIDDEN_GUEST",
+          message: "External guests cannot execute the ENSv2 evolutionary loop.",
+        },
+        403,
+      );
+    }
+    const raw = await c.req.json().catch(() => ({}));
+    const parsed = z
+      .object({
+        regrowPrefix: z.string().min(2).max(20).optional(),
+      })
+      .parse(raw);
+    const res = await runEnsEvolutionaryLoop(deps.db, {
+      orgId,
+      regrowPrefix: parsed.regrowPrefix,
+      actorUserId: user.id,
+      actorName: user.name,
+    });
+    if (!res.ok) return c.json(res, res.httpStatus);
+    publishBridgeEvent(orgId, "dopa_markets_updated", {
+      track: "ens",
+      pruned: res.trace.prunedEns,
+      regrown: res.trace.regrownEns,
+    });
     return c.json(res);
   });
 

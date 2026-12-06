@@ -127,6 +127,16 @@ interface LiveResolution {
   checkedAt: string;
 }
 
+interface EnsEvolutionTrace {
+  actorEns: string;
+  executedSwap: { id: string; status: string; notionalUsd: number };
+  stagedWarrant: { id: string; status: string; warrantStatus: string; notionalUsd: number };
+  hederaNetDeltaUsd: number;
+  hederaRunwayHours: number;
+  prunedEns: string | null;
+  regrownEns: string;
+}
+
 type EnsTab = "fleet" | "eac" | "ensip" | "resolver";
 
 export function DopaEnsPanel({
@@ -175,6 +185,8 @@ export function DopaEnsPanel({
   const [resolveName, setResolveName] = useState("ens.eth");
   const [resolveNetwork, setResolveNetwork] = useState<"sepolia" | "mainnet">("mainnet");
   const [resolution, setResolution] = useState<LiveResolution | null>(null);
+  const [lastLoopTrace, setLastLoopTrace] = useState<EnsEvolutionTrace | null>(null);
+  const [walletTxUrl, setWalletTxUrl] = useState<string | null>(null);
 
   useEffect(() => {
     setParentDomain(namespace.parentDomain);
@@ -320,6 +332,58 @@ export function DopaEnsPanel({
     onError: (e: Error) => setNotice({ tone: "danger", text: e.message }),
   });
 
+  const evolveMutation = useMutation({
+    mutationFn: () => postEns("evolve", { regrowPrefix: "evo" }),
+    onSuccess: (p) => {
+      const trace = p.trace as EnsEvolutionTrace | undefined;
+      if (trace) {
+        setLastLoopTrace(trace);
+        onSelectEns(trace.regrownEns);
+      }
+      setNotice({
+        tone: "neutral",
+        text: trace
+          ? `Closed loop verified: ${trace.actorEns} EAC -> Hook (1 executed, 1 staged) -> Hedera +$${trace.hederaNetDeltaUsd.toFixed(2)} -> pruned ${trace.prunedEns ?? "none"} -> regrew ${trace.regrownEns}.`
+          : "Closed-loop evolution completed.",
+      });
+      onInvalidate();
+    },
+    onError: (e: Error) => setNotice({ tone: "danger", text: e.message }),
+  });
+
+  const walletBroadcastMutation = useMutation({
+    mutationFn: async () => {
+      const eth = (window as unknown as {
+        ethereum?: { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> };
+      }).ethereum;
+      if (!eth) {
+        throw new Error(
+          `No browser wallet detected. Connect MetaMask or run: ENS_PRIVATE_KEY=0x... node scripts/ensv2-register-fleet.mjs --parent ${namespace.parentDomain} --network ${resolveNetwork} --broadcast`,
+        );
+      }
+      const accounts = (await eth.request({ method: "eth_requestAccounts" })) as string[];
+      const from = accounts?.[0];
+      if (!from) throw new Error("Wallet returned no active account.");
+      const targetChainHex = resolveNetwork === "mainnet" ? "0x1" : "0xaa36a7";
+      await eth.request({
+        method: "wallet_switchEthereumChain",
+        params: [{ chainId: targetChainHex }],
+      });
+      const to = resolution?.resolverAddress ?? namespace.userRegistryImpl;
+      const txHash = (await eth.request({
+        method: "eth_sendTransaction",
+        params: [{ from, to, data: activePolicy.eac.lastCalldata }],
+      })) as string;
+      return { txHash, network: resolveNetwork };
+    },
+    onSuccess: ({ txHash, network: net }) => {
+      const base = net === "mainnet" ? "https://etherscan.io/tx/" : "https://sepolia.etherscan.io/tx/";
+      setWalletTxUrl(`${base}${txHash}`);
+      setNotice({ tone: "neutral", text: `Broadcasted ${activePolicy.ensName} EAC calldata on ${net}: ${txHash}` });
+    },
+    onError: (e: Error) => setNotice({ tone: "danger", text: e.message }),
+  });
+
   return (
     <>
       <div className="dm-hero">
@@ -444,10 +508,46 @@ export function DopaEnsPanel({
             <Button size="sm" variant="primary" loading={policyMutation.isPending} data-testid="ens-save-btn" onClick={() => policyMutation.mutate()}>
               Save ENS Policy
             </Button>
-            <Button size="sm" variant="default" loading={pruneMutation.isPending} onClick={() => pruneMutation.mutate("specific")}>
+            <Button
+              size="sm"
+              variant="primary"
+              icon="bolt"
+              loading={evolveMutation.isPending}
+              data-testid="ens-evolve-btn"
+              onClick={() => evolveMutation.mutate()}
+            >
+              Run Closed Loop
+            </Button>
+            <Button size="sm" variant="default" loading={pruneMutation.isPending} onClick={() => pruneMutation.mutate("weakest")}>
+              Prune Weakest
+            </Button>
+            <Button size="sm" variant="ghost" loading={pruneMutation.isPending} onClick={() => pruneMutation.mutate("specific")}>
               Prune {activePolicy.ensName}
             </Button>
           </div>
+
+          {lastLoopTrace && (
+            <div data-testid="ens-evolve-trace">
+              <FactStrip
+                facts={[
+                  { key: "ens", icon: "key", label: "ENSv2 EAC", value: `${lastLoopTrace.actorEns} verified` },
+                  { key: "hook", icon: "bolt", label: "Uniswap v4 Hook", value: "1 executed · 1 staged" },
+                  {
+                    key: "hedera",
+                    icon: "coin",
+                    label: "Hedera Treasury",
+                    value: `+$${lastLoopTrace.hederaNetDeltaUsd.toFixed(2)} (${lastLoopTrace.hederaRunwayHours}h)`,
+                  },
+                  {
+                    key: "evolved",
+                    icon: "agent",
+                    label: "Fleet Evolved",
+                    value: `pruned ${lastLoopTrace.prunedEns ?? "none"} -> ${lastLoopTrace.regrownEns}`,
+                  },
+                ]}
+              />
+            </div>
+          )}
         </>
       )}
 
@@ -594,7 +694,25 @@ export function DopaEnsPanel({
             <Button size="sm" variant="default" loading={syncMutation.isPending} onClick={() => syncMutation.mutate()}>
               Sync Into {activePolicy.handle}
             </Button>
+            <Button
+              size="sm"
+              variant="default"
+              icon="key"
+              loading={walletBroadcastMutation.isPending}
+              data-testid="ens-wallet-broadcast-btn"
+              onClick={() => walletBroadcastMutation.mutate()}
+            >
+              Broadcast via Wallet
+            </Button>
           </div>
+
+          {walletTxUrl && (
+            <div className="dm-actions">
+              <a className="ac-link" href={walletTxUrl} target="_blank" rel="noreferrer">
+                View Onchain Transaction on Etherscan
+              </a>
+            </div>
+          )}
 
           <pre className="dm-mono-box" data-testid="ens-live-resolution">
             {resolution
