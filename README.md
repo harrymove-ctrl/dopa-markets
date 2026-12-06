@@ -1,37 +1,39 @@
-# Dopa: Autonomous Agentic Markets With Cryptographic Guardrails
+# Dopa Markets: ENSv2 Agentic Markets With Uniswap v4 & Hedera Guardrails
 
-Dopa is a multiplayer agentic market desk built for ETHGlobal Agentic Markets on the canonical `experiments/zen-poc` (`@agenteschat/ui`, Bun, Hono, PGlite) architecture. Market agents resolve execution limits from ENS (`*.dopa.eth`), route swaps through `DopaRiskGuardHook.sol`, settle native Bitcoin telemetry over HTTP `402` via Tachi SatVM, and anchor treasury state to Hedera Consensus Service alongside NIST FIPS 204 `ML-DSA-65` receipts.
+![Dopa Markets Hero Cover](docs/submission-images/01-cover-banner-16x9.png)
 
-## 1. Stacked ETHGlobal Tracks
+Dopa Markets is an autonomous agentic market desk built for **ETHGlobal Agentic Markets** on `@agenteschat/ui`, TypeScript, Bun, Hono, PGlite/PostgreSQL, Drizzle, and `viem`. Every trading agent operates under a scoped ENSv2 subname (`*.dopa.eth`) with `VerifiableFactory` / `UserRegistryImpl` 64-bit Enhanced Access Control (EAC) bitmasks, enforces swaps inside `DopaRiskGuardHook.sol` on Uniswap v4, settles HTTP `402` Tachi SatVM telemetry, and funds inference compute from a self-sustaining Hedera HTS treasury anchored to HCS (`0.0.5842109`) with `ML-DSA-65` provenance.
 
-| Track | Pool | Integration in Dopa | Primary Files |
+## 1. Live Production URLs & Verification Links
+
+1. **Live Production App (Railway)**: [https://dopa-markets-production.up.railway.app](https://dopa-markets-production.up.railway.app)
+2. **Public Source Repository**: [https://github.com/harrymove-ctrl/dopa-markets](https://github.com/harrymove-ctrl/dopa-markets)
+3. **Live ENSv2 `ENSIP-26` A2A Agent Card**: [https://dopa-markets-production.up.railway.app/api/markets/ens/agent/ada.dopa.eth/a2a](https://dopa-markets-production.up.railway.app/api/markets/ens/agent/ada.dopa.eth/a2a)
+4. **Live ENSv2 EAC-Scoped MCP Manifest**: [https://dopa-markets-production.up.railway.app/api/markets/ens/agent/ada.dopa.eth/mcp](https://dopa-markets-production.up.railway.app/api/markets/ens/agent/ada.dopa.eth/mcp)
+5. **Live HTTP `402 Payment Required` Gate**: [https://dopa-markets-production.up.railway.app/api/markets/x402/signal](https://dopa-markets-production.up.railway.app/api/markets/x402/signal)
+
+## 2. ETHGlobal Prize Tracks Integrated
+
+| Track | Pool | Integration in Dopa Markets | Primary Files |
 | :--- | :--- | :--- | :--- |
-| Hedera Continuity & Self-Sustaining Agents | $15,000 | HTS fee vs compute treasury, HCS topic `0.0.5842109`, and live margin ledger | `apps/server/src/zen/dopa-markets.ts`, `scripts/hedera-agent-kit-bridge.mjs` |
-| Uniswap Foundation | $5,000 | `DopaRiskGuardHook.sol` guardrail, ENS-bounded swaps, and staged human warrants | `contracts/src/DopaRiskGuardHook.sol`, `apps/server/src/zen/dopa-markets.ts` |
-| ENS | $5,000 | `ada.dopa.eth`, `theo.dopa.eth`, `lia.dopa.eth`, `astra.dopa.eth` ERC-8004 records | `apps/server/src/zen/dopa-markets.ts`, `apps/web/src/pages/DopaMarketsPage.tsx` |
-| Tachi | $1,750 | Live HTTP `402 Payment Required` challenge, 250-sat settlement, HTTP `200 OK` reveal | `apps/server/src/zen/module.ts`, `apps/web/src/pages/DopaMarketsPage.tsx` |
+| **ENS** (Primary) | `$5,000` | `*.dopa.eth` subtree fleet (`ada.dopa.eth`, `theo.dopa.eth`, `lia.dopa.eth`, `astra.dopa.eth`), 64-bit EAC bitmasks (`grantRoles`/`revokeRoles`), `ENSIP-25` (ERC-8004 + ERC-7930), `ENSIP-26` (live A2A & MCP endpoints), `ENSIP-28` (EIP-191 consent), `ENSIP-31` settlement rails, live `UniversalResolver` + **Broadcast via Wallet**, and closed-loop fleet pruning | `apps/server/src/zen/ensv2.ts`, `apps/server/src/zen/module.ts`, `apps/web/src/pages/DopaEnsPanel.tsx`, `scripts/ensv2-register-fleet.mjs` |
+| **Uniswap Foundation** | `$5,000` | `DopaRiskGuardHook.sol` `beforeSwap` checks ENSv2 EAC `ROLE_EXECUTE_SWAP`, `35 bps` slippage cap, stop-loss proof, `<= $500` autonomous fill, `$501 to $5,000` Hold `0.6s` human warrant, and `> $5,000` hard revert | `contracts/src/DopaRiskGuardHook.sol`, `apps/server/src/zen/dopa-markets.ts` |
+| **Hedera** | `$15,000` | Counterparty swap fees fund autonomous compute on Hedera HTS (`earnedFeesUsd`, `computeSpendUsd`, `netMarginUsd`, runway hours) with HCS `0.0.5842109` receipts and `ML-DSA-65` ledger chaining | `apps/server/src/zen/dopa-markets.ts`, `scripts/hedera-agent-kit-bridge.mjs` |
+| **Tachi** | `$1,750` | HTTP `402 Payment Required` challenge, 250-sat settlement with replay protection, and HTTP `200 OK` orderflow reveal | `apps/server/src/zen/module.ts`, `apps/web/src/pages/DopaMarketsPage.tsx` |
 
-## 2. Quick Start
+## 3. Quick Start & Local Verification
 
 ```bash
 bun install
-bun run build
+bun run --filter '@agenteschat/web' build
+bun test apps/server/src/zen/dopa-markets.test.ts
 bun --env-file=.env apps/server/src/main.ts
 ```
 
-1. Open `http://127.0.0.1:8790` and choose the 1-click **Harry Phan** demo login.
-2. Explore the canonical `PixelSky` Workspace Home, animated agent companions, and 32x32 dithered pixel portraits.
-3. Click **Markets** in the left sidebar (`/org/<orgId>/markets`) to run live Tachi HTTP `402` payments, Uniswap v4 swaps, ENS policy edits, and Hedera treasury transactions.
+1. Open [https://dopa-markets-production.up.railway.app](https://dopa-markets-production.up.railway.app) (or `http://127.0.0.1:8790` locally) and click the 1-click **Harry Phan** login.
+2. Open **Markets** (`/org/<orgId>/markets`) in the left sidebar and switch between `Uniswap v4 Hook`, `ENS ERC-8004 Policy`, `Hedera Treasury`, and `Tachi BTC x402`.
+3. Under `ENS ERC-8004 Policy`, inspect `EAC Permissions`, `ENSIP 25/26/28/31`, `Live Resolver`, and click **Run Closed Loop** to see end-to-end EAC verification, Uniswap execution + warrant staging, Hedera fee accounting, and automated pruning into `evo.dopa.eth`.
 
-## 3. Verification Commands
+## 4. Continuity Disclosure
 
-```bash
-bun run --filter '@agenteschat/web' typecheck
-bun run --filter '@agenteschat/server' typecheck
-bun test apps/server/src/zen/dopa-markets.test.ts
-node scripts/hedera-agent-kit-bridge.mjs
-```
-
-## 4. Continuity Attribution
-
-All `@agenteschat/ui` design primitives (`PixelSky`, `AgentAvatar`, `PersonPortrait`, `PageHeader`, `Card`, `FactStrip`, `Tabs`), `ML-DSA-65` ledger infrastructure, and workspace shell originate from `ErgoAILabs/ErgoBot` (`experiments/zen-poc`). The ETHGlobal Agentic Markets integrations (`dopa-markets.ts`, `DopaMarketsPage.tsx`, `dopa-markets.css`, `org.$orgId.markets.tsx`, `dopa-markets.test.ts`, `DopaRiskGuardHook.sol`, and `hedera-agent-kit-bridge.mjs`) were built for ETHGlobal Agentic Markets. See [docs/CONTINUITY_DISCLOSURE.md](docs/CONTINUITY_DISCLOSURE.md).
+All `@agenteschat/ui` design primitives (`PixelSky`, `AgentSticker`, `ApprovalCard`, `WidgetCard`, `StepTrack`), workspace chat/channels, and `ML-DSA-65` receipt signing originate from `ErgoAILabs/ErgoBot` (`experiments/zen-poc`). All ENSv2, `ENSIP 25/26/28/31`, 64-bit EAC bitmasks, Uniswap v4 hook invariants, Hedera HTS/HCS accounting, and Market Desk views were built specifically for ETHGlobal Agentic Markets. See [docs/CONTINUITY_DISCLOSURE.md](docs/CONTINUITY_DISCLOSURE.md).

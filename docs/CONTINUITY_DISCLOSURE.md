@@ -1,22 +1,22 @@
 # ETHGlobal Continuity Track Disclosure
 
-Dopa is submitted under the ETHGlobal Agentic Markets Continuity Track, extending the open-source `ErgoAILabs/ErgoBot` multiplayer workspace and `ML-DSA-65` ledger.
+Dopa Markets extends the open-source `ErgoAILabs/ErgoBot` (`experiments/zen-poc`) multiplayer agentic workspace, `ML-DSA-65` provenance ledger, and `@agenteschat/ui` design system for ETHGlobal Agentic Markets.
 
-## 1. Pre-Existing Base (`ErgoAILabs/ErgoBot`)
+## 1. Pre-Existing Base (`ErgoAILabs/ErgoBot` / `experiments/zen-poc`)
 
 | Component | Reuse Scope | Notes |
 | :--- | :--- | :--- |
-| Visual Tokens & Motion | `apps/web/src/styles/{tokens,app,workspace,updates}.css`, `ergoMotion.ts`, `ErgoMascot.tsx`, `ErgoScrollTraveler.tsx`, `ErgoTelemetryDial.tsx` | Preserved monochrome + botanical sage tokens, FLIP header morph, scroll flight, and `0.6s` Hold-to-Approve gesture |
-| Workspace Shell & RBAC | `WorkspaceView.tsx`, `ChannelSection.tsx`, `ApprovalsSection.tsx`, `DocsDrawer.tsx`, `TeamSection.tsx`, `AiStaffSection.tsx` | Kept room visibility isolation and persona switcher intact |
-| Post-Quantum Ledger | `crates/dopa-crypto/src/lib.rs`, core `crates/dopa-ledger/src/{lib,staff}.rs` | Retained NIST FIPS 204 `ML-DSA-65` deterministic signing and TOCTOU hash verification |
+| Visual Tokens & Motion | `packages/ui/src/{styles/tokens.css,styles/widgets.css,sky/math.ts,agent/engine.js,components/PixelSky.tsx,components/ApprovalCard.tsx,components/StepTrack.tsx}` | Preserved paper tokens (`#fbfbfa`, `#f3f3f0`), Bayer 4x4 `PixelSky`, cut-corner `AgentSticker`, borderless `WidgetCard` sparklines, and `0.6s` Hold to Approve gesture |
+| Workspace Shell & RBAC | `apps/server/src/{app.ts,start.ts,routes/}`, `apps/web/src/routes/`, `packages/db/` | Kept PGlite/Postgres Drizzle schema, Better Auth session layer, room visibility isolation, and ZRoute provider bindings |
+| Post-Quantum Ledger | `apps/server/src/zen/{routes.ts,staff,module.ts}` (`ML-DSA-65` via `@noble/post-quantum`) | Retained NIST FIPS 204 `ML-DSA-65` deterministic signing and hash-chain verification (`verifyZenLedger`) |
 
 ## 2. New Work Built for ETHGlobal Agentic Markets
 
 | Module | Purpose | Track Coverage |
 | :--- | :--- | :--- |
-| `crates/dopa-domain/src/risk_firewall.rs` | Deterministic fail-closed pre-trade firewall (`ENS_POLICY_UNBOUND`, `SLIPPAGE_BREACH`, `DRAWDOWN_LOCK`, `MISSING_STOP_LOSS`, `COOLDOWN_ACTIVE`, `REQUIRE_HUMAN_HOLD`, `AUTO_ALLOW`) | ENS, Uniswap, Core Security |
-| `crates/dopa-domain/src/markets.rs` & `crates/dopa-ledger/src/markets.rs` | Persistent state and handlers for ENS policy updates, Uniswap v4 quotes/staging, Tachi HTTP `402` challenge/settlement with replay guard, and Hedera HTS/HCS treasury accounting | Hedera, Uniswap, ENS, Tachi |
-| `services/dopa-api/src/market_routes.rs` | 9 REST endpoints including real HTTP `402 Payment Required` with `X-PAYMENT-REQUIRED` header on `/api/markets/x402/signal` | All 4 Sponsor Tracks |
-| `contracts/src/DopaRiskGuardHook.sol` | Solidity `^0.8.26` Uniswap v4 `beforeSwap` guardrail hook mirroring Rust ENS and warrant invariants | Uniswap Foundation |
-| `scripts/hedera-agent-kit-bridge.mjs` | Hedera Testnet Mirror Node REST and HCS topic verification script | Hedera |
-| `apps/web/src/components/workspace/MarketsSection.tsx` & `DeckView.tsx` | Interactive 4-protocol Agentic Markets Desk (`/workspace?view=markets`) and 8-slide pitch deck (`/deck`) | Frontend & Demo |
+| `apps/server/src/zen/ensv2.ts` | ENS `namehash`, live Ethereum Sepolia & Mainnet `UniversalResolver` queries, `VerifiableFactory` & `UserRegistryImpl` 64-bit EAC bitmasks (`grantRoles` / `revokeRoles` calldata), ERC-7930 encoding (`ENSIP-25` & `ENSIP-31`), and EIP-191 `verifyMessage` consent checks (`ENSIP-28`) | ENS (`$5,000` Primary Track) |
+| `apps/server/src/zen/dopa-markets.ts` & `apps/server/src/zen/module.ts` | Closed-loop evolutionary execution (`runEnsEvolutionaryLoop`), 3-tier Uniswap v4 firewall, HTTP `402` Tachi SatVM challenge/settlement, Hedera HTS/HCS treasury ledger, and public `/api/markets/ens/agent/:ensName/{a2a,mcp}` endpoints (`ENSIP-26`) | ENS, Uniswap, Hedera, Tachi |
+| `apps/web/src/pages/DopaEnsPanel.tsx` & `apps/web/src/pages/DopaMarketsPage.tsx` | Interactive 4-track Market Desk (`/org/:orgId/markets`) with `Fleet & Policy`, `EAC Permissions`, `ENSIP 25/26/28/31`, and `Live Resolver` + EIP-1193 **Broadcast via Wallet** | Frontend & Demo |
+| `contracts/src/DopaRiskGuardHook.sol` | Solidity `^0.8.26` Uniswap v4 `beforeSwap` hook mirroring ENSv2 EAC `ROLE_EXECUTE_SWAP`, slippage ceiling, stop-loss proof, and `$500` autonomous cap | Uniswap Foundation |
+| `scripts/ensv2-register-fleet.mjs` & `scripts/hedera-agent-kit-bridge.mjs` | Live Sepolia/Mainnet ENSv2 fleet registration CLI and Hedera Testnet Mirror Node REST verification script | ENS & Hedera |
+| `apps/server/src/zen/dopa-markets.test.ts` | Automated test suite (`6/6` tests, `175` assertions) covering allow paths, `422` hook reverts, `403` External Guest isolation, ENSv2 spawn/prune, and closed-loop evolution | Quality Verification |
